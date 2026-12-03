@@ -4,6 +4,7 @@ import {
   ComposedChart,
   Line,
   Area,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -31,11 +32,14 @@ import {
   Activity,
   MapPin,
   Wind,
-  ShieldCheck
+  ShieldCheck,
+  X,
+  Trash2
 } from 'lucide-react';
 import {
   COMMODITIES_METADATA,
-  HISTORICAL_SERIES
+  HISTORICAL_SERIES,
+  PAMPANGA_DIESEL_BASELINE_PHP
 } from '../data/commoditiesData';
 import {
   WEATHER_STATIONS,
@@ -53,6 +57,7 @@ import {
   generateIAS41DisclosureNote
 } from '../utils/ias41Valuation';
 import { parseAccuracyRecords, parseCsv } from '../utils/csvParser';
+import { sha256Sync } from '../utils/cryptoSimulator';
 
 const PIPELINE_CSV_FILES = [
   { key: 'forecasts', filename: 'pampanga_forecasts.csv' },
@@ -148,18 +153,61 @@ function formatRate(value) {
   return parsed === null ? '—' : `${(parsed <= 1 ? parsed * 100 : parsed).toFixed(1)}%`;
 }
 
+function normalizeCsvName(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function getCsvField(record, aliases) {
+  const keys = new Set(aliases.map(normalizeCsvName));
+  const entry = Object.entries(record || {}).find(([key]) => keys.has(normalizeCsvName(key)));
+  return entry ? entry[1] : undefined;
+}
+
+function normalizeSpikeThreshold(value) {
+  const source = String(value ?? '').trim();
+  let parsed = Number(source.replace(/%$/, ''));
+  if (!Number.isFinite(parsed)) return null;
+  if (source.endsWith('%') || parsed > 1) parsed /= 100;
+  return Number(parsed.toFixed(4));
+}
+
+function normalizeHorizon(value) {
+  const match = String(value ?? '').match(/\d+/);
+  return match ? Number(match[0]) : null;
+}
+
+function getSensitivityMetric(record, metric) {
+  const aliases = metric === 'f1' ? ['f1', 'f1_score', 'f1score'] : [metric];
+  const rawValue = getCsvField(record, aliases);
+  if (typeof rawValue === 'string' && rawValue.trim().endsWith('%')) {
+    const percentage = Number(rawValue.trim().slice(0, -1));
+    return Number.isFinite(percentage) ? percentage / 100 : null;
+  }
+  return numericCsvValue(rawValue);
+}
+
+function getSensitivityCount(record, count) {
+  const aliases = {
+    true_positives: ['true_positives', 'tp'],
+    false_positives: ['false_positives', 'fp'],
+    false_negatives: ['false_negatives', 'fn']
+  };
+  return numericCsvValue(getCsvField(record, aliases[count]));
+}
+
 function modelMatchesFamily(model, family) {
   const normalized = String(model || '').trim().toLowerCase();
   if (family === 'SARIMAX') return normalized.includes('sarimax');
   if (family === 'Prophet') return normalized.includes('prophet');
   if (family === 'ETS') return normalized === 'ets' || normalized.includes('holt') || normalized.includes('exponential smoothing');
-  return normalized === 'naive';
+  return normalized.includes('naive') && !normalized.includes('seasonal');
 }
 
 function findRModelName(records, commodityCode, family) {
   const models = [...new Set(
     records
-      .filter((record) => record.commodity === commodityCode && modelMatchesFamily(record.model, family))
+      .filter((record) => normalizeCsvName(getCsvField(record, ['commodity'])) === normalizeCsvName(commodityCode) &&
+        modelMatchesFamily(getCsvField(record, ['model']), family))
       .map((record) => record.model)
   )];
   if (family === 'Prophet') {
@@ -174,9 +222,59 @@ function findRModelName(records, commodityCode, family) {
   return models[0] || null;
 }
 
+function findSensitivityRecord(records, {
+  commodityCode,
+  commodityName,
+  modelFamily,
+  preferredModelName,
+  threshold,
+  activeHorizon
+}) {
+  const commodityNames = new Set([normalizeCsvName(commodityCode), normalizeCsvName(commodityName)]);
+  const matchingRows = records.filter((record) =>
+    commodityNames.has(normalizeCsvName(getCsvField(record, ['commodity']))) &&
+    modelMatchesFamily(getCsvField(record, ['model']), modelFamily) &&
+    normalizeSpikeThreshold(getCsvField(record, ['threshold', 'spike_threshold'])) === threshold
+  );
+  const preferredRows = matchingRows.filter((record) =>
+    normalizeCsvName(getCsvField(record, ['model'])) === normalizeCsvName(preferredModelName)
+  );
+  const modelRows = preferredRows.length ? preferredRows : matchingRows;
+  const finalReviewRows = modelRows.filter((record) =>
+    normalizeCsvName(getCsvField(record, ['split'])) === 'finalreview'
+  );
+  const rows = finalReviewRows.length ? finalReviewRows : modelRows;
+  if (!rows.length) return null;
+
+  const horizon = (record) => normalizeHorizon(
+    getCsvField(record, ['horizon', 'h', 'forecast_horizon', 'horizon_weeks', 'week_ahead'])
+  );
+  return rows.find((record) => horizon(record) === activeHorizon) ||
+    rows.find((record) => horizon(record) === 1) ||
+    rows.find((record) => horizon(record) === 4) ||
+    rows.find((record) => horizon(record) === null) ||
+    rows[0];
+}
+
+function formatSensitivityMetric(record, metric) {
+  const value = getSensitivityMetric(record, metric);
+  if (value !== null) return formatRate(value);
+  const truePositives = getSensitivityCount(record, 'true_positives');
+  const falsePositives = getSensitivityCount(record, 'false_positives');
+  return truePositives === 0 && falsePositives === 0 ? 'N/A (0 alerts)' : '—';
+}
+
 function numericCsvValue(value) {
-  const parsed = Number(value);
+  if (value === undefined || value === null) return null;
+  const source = String(value).trim();
+  if (!source || source.toLowerCase() === 'na') return null;
+  const parsed = Number(source.replace(/,/g, ''));
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatSensitivityCount(record, count) {
+  const value = getSensitivityCount(record, count);
+  return value === null ? '—' : value.toLocaleString();
 }
 
 function readConfidenceBound(record, side) {
@@ -227,9 +325,29 @@ function parsePipelineCsv(fileName, text, origin) {
   };
 }
 
-function PipelineTable({ title, rows, columns }) {
+async function fetchBundledPipelineFiles() {
+  const results = await Promise.all(PIPELINE_CSV_FILES.map(async (file) => {
+    try {
+      const response = await fetch(`/data/${file.filename}`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+      return parsePipelineCsv(file.filename, await response.text(), 'bundled');
+    } catch (error) {
+      return {
+        key: file.key,
+        error: `${file.filename}: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+  }));
+  return {
+    files: results.filter((result) => result && !result.error),
+    errors: results.filter((result) => result?.error).map((result) => result.error)
+  };
+}
+
+function PipelineTable({ id, title, rows, columns }) {
   return (
-    <div className="space-y-2">
+    <div id={id} className="space-y-2">
       <h3 className="text-xs font-semibold text-slate-200">{title}</h3>
       <div className="max-h-72 overflow-auto rounded-xl border border-slate-800">
         <table className="w-full min-w-max text-left text-xs font-mono">
@@ -264,48 +382,89 @@ function PipelineTable({ title, rows, columns }) {
   );
 }
 
-export default function ForecastingView({ selectedCommodityId, onSelectCommodity, defenseTourStep }) {
+export default function ForecastingView({
+  selectedCommodityId,
+  onSelectCommodity,
+  defenseTourStep,
+  marketPrices = {},
+  dieselBaseline = PAMPANGA_DIESEL_BASELINE_PHP,
+  onTrackActivity,
+  customDatasets = [],
+  onRegisterCustomDataset,
+  onRemoveCustomDataset,
+  focusedCustomHash,
+  onCustomFocusConsumed,
+  focusedPipelineKey,
+  onPipelineFocusConsumed,
+  restoreState
+}) {
   const [commodityId, setCommodityId] = useState(selectedCommodityId || 'onions_red');
   const [modelType, setModelType] = useState('sarimax');
   const [horizon, setHorizon] = useState(4); // 1 to 12 weeks
   const [valuationMode, setValuationMode] = useState('fvlcts'); // 'fvlcts' | 'gross'
   const [showDisclosureModal, setShowDisclosureModal] = useState(false);
   const [pipelineData, setPipelineData] = useState({});
+  const [customCsvFiles, setCustomCsvFiles] = useState([]);
   const [pipelineError, setPipelineError] = useState('');
+  const [hidePipelineBadges, setHidePipelineBadges] = useState(false);
+  const [removedPipelineKeys, setRemovedPipelineKeys] = useState([]);
+  const [isReloadingBundled, setIsReloadingBundled] = useState(false);
+  const [showRawCsvTables, setShowRawCsvTables] = useState(false);
   const [rModel, setRModel] = useState('SARIMAX');
   const [spikeThreshold, setSpikeThreshold] = useState(0.1);
+  const removedPipelineKeysRef = React.useRef(new Set());
 
   // Multivariate Exogenous Parameter Controls
-  const [dieselPricePhp, setDieselPricePhp] = useState(65.50); // DOE baseline
+  const [dieselPricePhp, setDieselPricePhp] = useState(dieselBaseline);
   const [weatherStationId, setWeatherStationId] = useState('clark');
   const [rainfallAnomalyMm, setRainfallAnomalyMm] = useState(0); // -100 to +250 mm
   const [typhoonSeverity, setTyphoonSeverity] = useState('NORMAL'); // 'NORMAL' | 'WARNING' | 'SEVERE'
+  const stressLogTimerRef = React.useRef(null);
+
+  const trackForecastActivity = (action, summary, forecast = {}) => {
+    const { dataset, ...forecastChanges } = forecast;
+    const restoredForecast = {
+      commodityId,
+      modelType,
+      rModel,
+      horizon,
+      valuationMode,
+      spikeThreshold,
+      dieselPricePhp,
+      weatherStationId,
+      rainfallAnomalyMm,
+      typhoonSeverity,
+      ...forecastChanges
+    };
+    const activityCommodity = COMMODITIES_METADATA.find((item) => item.id === restoredForecast.commodityId);
+    onTrackActivity?.(action, summary, activityCommodity?.name || commodity.name, {
+      activeTab: 'forecasting',
+      selectedCommodityId: restoredForecast.commodityId,
+      forecast: restoredForecast,
+      ...(dataset ? { dataset } : {})
+    });
+  };
+
+  const queueStressActivity = (summary, forecast) => {
+    if (!onTrackActivity) return;
+    window.clearTimeout(stressLogTimerRef.current);
+    stressLogTimerRef.current = window.setTimeout(() => {
+      trackForecastActivity('stress-simulation', summary, forecast);
+    }, 500);
+  };
 
   React.useEffect(() => {
     let active = true;
     const loadBundledFiles = async () => {
-      const results = await Promise.all(PIPELINE_CSV_FILES.map(async (file) => {
-        try {
-          const response = await fetch(`/data/${file.filename}`);
-          if (response.status === 404) return null;
-          if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
-          return parsePipelineCsv(file.filename, await response.text(), 'bundled');
-        } catch (error) {
-          return {
-            key: file.key,
-            error: `${file.filename}: ${error instanceof Error ? error.message : String(error)}`
-          };
-        }
-      }));
+      const { files, errors } = await fetchBundledPipelineFiles();
 
       if (!active) return;
-      setPipelineData((previous) => results.reduce((loaded, result) => {
-        if (result && !result.error && loaded[result.key]?.origin !== 'upload') {
-          loaded[result.key] = result;
+      setPipelineData((previous) => files.reduce((loaded, file) => {
+        if (!removedPipelineKeysRef.current.has(file.key) && loaded[file.key]?.origin !== 'upload') {
+          loaded[file.key] = file;
         }
         return loaded;
       }, { ...previous }));
-      const errors = results.filter((result) => result?.error).map((result) => result.error);
       if (errors.length) setPipelineError(errors.join(' '));
     };
 
@@ -319,7 +478,58 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     }
   }, [selectedCommodityId]);
 
-  const commodity = COMMODITIES_METADATA.find(c => c.id === commodityId) || COMMODITIES_METADATA[0];
+  React.useEffect(() => {
+    setDieselPricePhp(dieselBaseline);
+  }, [dieselBaseline]);
+
+  React.useEffect(() => () => window.clearTimeout(stressLogTimerRef.current), []);
+
+  React.useEffect(() => {
+    const additionalPipelineFiles = [];
+    const additionalCustomFiles = [];
+    const errors = [];
+    customDatasets.forEach((file) => {
+      try {
+        const { headers, records } = parseCsv(file.text);
+        if (!headers.length || !records.length) throw new Error('CSV must include headers and at least one data row.');
+        const knownFile = PIPELINE_CSV_FILES.find((item) => item.filename.toLowerCase() === file.filename.toLowerCase());
+        if (knownFile) {
+          additionalPipelineFiles.push({ ...parsePipelineCsv(file.filename, file.text, 'upload'), hash: file.hash });
+        } else {
+          additionalCustomFiles.push({ ...file, headers, records, rowCount: records.length });
+        }
+      } catch (error) {
+        errors.push(`${file.filename}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+
+    if (additionalPipelineFiles.length) {
+      setPipelineData((previous) => additionalPipelineFiles.reduce((loaded, file) => {
+        removedPipelineKeysRef.current.delete(file.key);
+        loaded[file.key] = file;
+        return loaded;
+      }, { ...previous }));
+    }
+    if (additionalCustomFiles.length) {
+      setCustomCsvFiles((previous) => {
+        const byHash = new Map(previous.map((file) => [file.hash, file]));
+        additionalCustomFiles.forEach((file) => byHash.set(file.hash, file));
+        return [...byHash.values()];
+      });
+    }
+    if (additionalPipelineFiles.length || additionalCustomFiles.length) setShowRawCsvTables(true);
+    if (errors.length) setPipelineError(errors.join(' '));
+  }, [customDatasets]);
+
+  const baseCommodity = COMMODITIES_METADATA.find(c => c.id === commodityId) || COMMODITIES_METADATA[0];
+  const liveGrossPrice = marketPrices[commodityId] ?? baseCommodity.currentPrice;
+  const liveValuation = useMemo(() => calculateFVLCTS(commodityId, liveGrossPrice, 10000), [commodityId, liveGrossPrice]);
+  const commodity = useMemo(() => ({
+    ...baseCommodity,
+    currentPrice: liveGrossPrice,
+    fvlctsPerKg: liveValuation.fvlctsPerKg,
+    estimatedCostsToSellPerKg: liveValuation.costsBreakdown.totalCostsToSellPerKg
+  }), [baseCommodity, liveGrossPrice, liveValuation]);
   const rawSeries = HISTORICAL_SERIES[commodityId] || HISTORICAL_SERIES.onions_red;
   const station = WEATHER_STATIONS.find(s => s.id === weatherStationId) || WEATHER_STATIONS[0];
   const sensitivities = COMMODITY_EXOGENOUS_SENSITIVITIES[commodityId] || COMMODITY_EXOGENOUS_SENSITIVITIES.onions_red;
@@ -337,6 +547,8 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     const historicalPrices = rawSeries.map(item => 
       valuationMode === 'fvlcts' ? (item.fvlcts || item.price * 0.94) : item.price
     );
+    const liveCurrentPrice = valuationMode === 'fvlcts' ? commodity.fvlctsPerKg : commodity.currentPrice;
+    if (historicalPrices.length) historicalPrices[historicalPrices.length - 1] = liveCurrentPrice;
 
     const result = estimateMultivariatePrice({
       series: historicalPrices,
@@ -345,7 +557,7 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
       horizon,
       modelType,
       dieselPricePhp,
-      baseDieselPricePhp: 65.50,
+      baseDieselPricePhp: dieselBaseline,
       weatherStationId,
       typhoonSeverity,
       rainfallAnomalyMm
@@ -357,8 +569,9 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     const points = [];
 
     // Historical Points
-    rawSeries.forEach((item) => {
-      const displayPrice = valuationMode === 'fvlcts' ? (item.fvlcts || item.price * 0.94) : item.price;
+    rawSeries.forEach((item, index) => {
+      const historicalValue = valuationMode === 'fvlcts' ? (item.fvlcts || item.price * 0.94) : item.price;
+      const displayPrice = index === rawSeries.length - 1 ? liveCurrentPrice : historicalValue;
       points.push({
         period: item.period,
         date: item.date,
@@ -429,6 +642,7 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     modelType, 
     horizon, 
     dieselPricePhp, 
+    dieselBaseline,
     weatherStationId, 
     rainfallAnomalyMm, 
     typhoonSeverity, 
@@ -465,12 +679,44 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     record.week_start > rawSeries[rawSeries.length - 1].date &&
     numericCsvValue(record.predicted_php_kg) !== null
   );
-  const selectedSensitivityRecord = (pipelineData.sensitivity?.records || []).find((record) =>
-    record.commodity === rCommodityCode &&
-    record.model === selectedRModelName &&
-    record.split === 'Final Review' &&
-    Number(record.threshold) === spikeThreshold
-  );
+  const sensitivityRecords = pipelineData.sensitivity?.records || [];
+  const findSelectedSensitivityRecord = (threshold) => findSensitivityRecord(sensitivityRecords, {
+    commodityCode: rCommodityCode,
+    commodityName: commodity.name,
+    modelFamily: rModel,
+    preferredModelName: selectedRModelName,
+    threshold,
+    activeHorizon: horizon
+  });
+  const selectedSensitivityRecord = findSelectedSensitivityRecord(spikeThreshold);
+  const accuracyBenchmarkData = ['SARIMAX', 'Prophet', 'Naive'].map((family) => {
+    const records = pipelineData.accuracy?.records || [];
+    const modelName = findRModelName(records, rCommodityCode, family);
+    const record = records.find((item) =>
+      item.commodity === rCommodityCode &&
+      item.model === modelName &&
+      item.split === 'Final Review' &&
+      item.evaluation_scope === 'all_weekly_grid'
+    );
+    return {
+      model: family,
+      RMSE: numericCsvValue(record?.RMSE),
+      MASE: numericCsvValue(record?.MASE)
+    };
+  });
+  const spikeSensitivityChartData = [0.05, 0.1, 0.15].map((threshold) => {
+    const record = findSelectedSensitivityRecord(threshold);
+    const toRate = (value) => {
+      const parsed = numericCsvValue(value);
+      return parsed === null ? null : parsed > 1 ? parsed / 100 : parsed;
+    };
+    return {
+      threshold: formatThreshold(threshold),
+      Precision: toRate(getSensitivityMetric(record, 'precision')),
+      Recall: toRate(getSensitivityMetric(record, 'recall')),
+      'F1-Score': toRate(getSensitivityMetric(record, 'f1'))
+    };
+  });
   const selectedDiagnosticRecords = (pipelineData.diagnostics?.records || []).filter((record) =>
     record.commodity === rCommodityCode && record.model === selectedRModelName
   );
@@ -522,11 +768,18 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
   }, [chartData, rForecastRows, selectedAccuracyRecord, valuationMode]);
 
   const resetExogenousDefaults = () => {
-    setDieselPricePhp(65.50);
+    setDieselPricePhp(dieselBaseline);
     setWeatherStationId('clark');
     setRainfallAnomalyMm(0);
     setTyphoonSeverity('NORMAL');
     setHorizon(4);
+    trackForecastActivity('stress-simulation', 'Reset exogenous stress controls', {
+      dieselPricePhp: dieselBaseline,
+      weatherStationId: 'clark',
+      rainfallAnomalyMm: 0,
+      typhoonSeverity: 'NORMAL',
+      horizon: 4
+    });
   };
 
   const handlePipelineFiles = async (event) => {
@@ -538,21 +791,145 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     const parsedFiles = [];
     for (const file of files) {
       try {
-        parsedFiles.push(parsePipelineCsv(file.name, await file.text(), 'upload'));
+        const text = await file.text();
+        const parsed = parsePipelineCsv(file.name, text, 'upload');
+        const hash = sha256Sync(text);
+        parsedFiles.push({ ...parsed, hash, text });
       } catch (error) {
         errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
     if (parsedFiles.length) {
+      parsedFiles.forEach((file) => removedPipelineKeysRef.current.delete(file.key));
+      setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
       setPipelineData((previous) => parsedFiles.reduce((loaded, file) => {
-        loaded[file.key] = file;
+        const pipelineFile = { ...file };
+        delete pipelineFile.text;
+        loaded[file.key] = pipelineFile;
         return loaded;
       }, { ...previous }));
+      parsedFiles.forEach((file) => {
+        if (onRegisterCustomDataset) {
+          onRegisterCustomDataset({ filename: file.filename, text: file.text, source: 'upload' });
+        } else {
+          try {
+            window.localStorage.setItem(`variance:custom-csv:${file.hash}`, file.text);
+          } catch (error) {
+            errors.push(`${file.filename}: loaded, but could not be saved for history restore (${error instanceof Error ? error.message : String(error)}).`);
+          }
+          trackForecastActivity('csv-load', `Loaded ${file.filename} (${file.rowCount} rows)`, {
+            dataset: { type: 'custom', hash: file.hash, filename: file.filename }
+          });
+        }
+      });
     }
     setPipelineError(errors.join(' '));
     input.value = '';
   };
+
+  const removePipelineFile = (key) => {
+    const file = pipelineData[key];
+    if (file?.origin === 'upload' && file.hash) onRemoveCustomDataset?.(file.hash);
+    removedPipelineKeysRef.current.add(key);
+    setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
+    if (loadedPipelineFiles.length === 1) setHidePipelineBadges(false);
+    setPipelineData((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const clearAllPipelineFiles = () => {
+    PIPELINE_CSV_FILES.forEach((file) => removedPipelineKeysRef.current.add(file.key));
+    customCsvFiles.forEach((file) => onRemoveCustomDataset?.(file.hash));
+    Object.values(pipelineData).forEach((file) => {
+      if (file.origin === 'upload' && file.hash) onRemoveCustomDataset?.(file.hash);
+    });
+    setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
+    setHidePipelineBadges(false);
+    setPipelineData({});
+    setCustomCsvFiles([]);
+  };
+
+  const reloadBundledPipelineFiles = async () => {
+    setIsReloadingBundled(true);
+    try {
+      const { files, errors } = await fetchBundledPipelineFiles();
+      removedPipelineKeysRef.current.clear();
+      setRemovedPipelineKeys([]);
+      setPipelineData(Object.fromEntries(files.map((file) => [file.key, file])));
+      setPipelineError(errors.join(' '));
+    } catch (error) {
+      setPipelineError(`Unable to reload bundled R CSVs: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setIsReloadingBundled(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (!focusedPipelineKey) return undefined;
+    let active = true;
+    const focusPipeline = async () => {
+      if (!pipelineData[focusedPipelineKey]) {
+        const bundledFile = PIPELINE_CSV_FILES.find((file) => file.key === focusedPipelineKey);
+        if (bundledFile) {
+          try {
+            const response = await fetch(`/data/${bundledFile.filename}`);
+            if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+            const loaded = parsePipelineCsv(bundledFile.filename, await response.text(), 'bundled');
+            if (active) {
+              removedPipelineKeysRef.current.delete(loaded.key);
+              setPipelineData((previous) => ({ ...previous, [loaded.key]: loaded }));
+            }
+          } catch (error) {
+            if (active) setPipelineError(`${bundledFile.filename}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      }
+      if (active) {
+        window.setTimeout(() => {
+          document.getElementById('r-pipeline-outputs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          onPipelineFocusConsumed?.();
+        }, 0);
+      }
+    };
+    focusPipeline();
+    return () => { active = false; };
+  }, [focusedPipelineKey, pipelineData, onPipelineFocusConsumed]);
+
+  React.useEffect(() => {
+    if (!focusedCustomHash) return undefined;
+    const datasetLoaded = customCsvFiles.some((file) => file.hash === focusedCustomHash) ||
+      Object.values(pipelineData).some((file) => file.hash === focusedCustomHash);
+    if (!datasetLoaded) return undefined;
+    setShowRawCsvTables(true);
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(`custom-csv-${focusedCustomHash}`) ||
+        document.getElementById('r-pipeline-outputs');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      onCustomFocusConsumed?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [focusedCustomHash, customCsvFiles, pipelineData, onCustomFocusConsumed]);
+
+  React.useEffect(() => {
+    if (!restoreState) return;
+    if (restoreState.commodityId) setCommodityId(restoreState.commodityId);
+    if (restoreState.modelType) setModelType(restoreState.modelType);
+    if (restoreState.rModel) setRModel(restoreState.rModel);
+    if (Number.isFinite(restoreState.horizon)) setHorizon(restoreState.horizon);
+    if (restoreState.valuationMode) setValuationMode(restoreState.valuationMode);
+    if (Number.isFinite(restoreState.spikeThreshold)) setSpikeThreshold(restoreState.spikeThreshold);
+    if (Number.isFinite(restoreState.dieselPricePhp)) setDieselPricePhp(restoreState.dieselPricePhp);
+    if (restoreState.weatherStationId) setWeatherStationId(restoreState.weatherStationId);
+    if (Number.isFinite(restoreState.rainfallAnomalyMm)) setRainfallAnomalyMm(restoreState.rainfallAnomalyMm);
+    if (restoreState.typhoonSeverity) setTyphoonSeverity(restoreState.typhoonSeverity);
+  }, [restoreState]);
+
+  const loadedPipelineFiles = Object.values(pipelineData);
+  const loadedFileCount = loadedPipelineFiles.length + customCsvFiles.length;
 
   const disclosureNote = generateIAS41DisclosureNote({
     commodityName: commodity.name,
@@ -584,7 +961,10 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
           {/* Dual Valuation Mode Toggle */}
           <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-mono">
             <button
-              onClick={() => setValuationMode('fvlcts')}
+              onClick={() => {
+                setValuationMode('fvlcts');
+                trackForecastActivity('valuation-mode', 'Switched to IAS 41 FVLCTS valuation', { valuationMode: 'fvlcts' });
+              }}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer font-semibold ${
                 valuationMode === 'fvlcts'
                   ? 'bg-emerald-500 text-slate-950 shadow-sm'
@@ -594,7 +974,10 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               IAS 41 FVLCTS (Net)
             </button>
             <button
-              onClick={() => setValuationMode('gross')}
+              onClick={() => {
+                setValuationMode('gross');
+                trackForecastActivity('valuation-mode', 'Switched to gross spot valuation', { valuationMode: 'gross' });
+              }}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer font-semibold ${
                 valuationMode === 'gross'
                   ? 'bg-cyan-500 text-slate-950 shadow-sm'
@@ -611,6 +994,9 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
             onChange={(e) => {
               setCommodityId(e.target.value);
               onSelectCommodity && onSelectCommodity(e.target.value);
+              trackForecastActivity('commodity-switch', `Selected ${COMMODITIES_METADATA.find((item) => item.id === e.target.value)?.name || e.target.value}`, {
+                commodityId: e.target.value
+              });
             }}
             className="bg-slate-950 border border-slate-700/80 text-slate-200 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
           >
@@ -624,7 +1010,12 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
           {/* Model Selector */}
           <select
             value={modelType}
-            onChange={(e) => setModelType(e.target.value)}
+            onChange={(e) => {
+              setModelType(e.target.value);
+              trackForecastActivity('model-switch', `Switched simulator model to ${e.target.options[e.target.selectedIndex].text}`, {
+                modelType: e.target.value
+              });
+            }}
             className="bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
           >
             <option value="sarimax">SARIMAX (auto.arima + xreg)</option>
@@ -743,7 +1134,12 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                   <span className="text-[10px] text-slate-400">R Model</span>
                   <select
                     value={rModel}
-                    onChange={(event) => setRModel(event.target.value)}
+                    onChange={(event) => {
+                      setRModel(event.target.value);
+                      trackForecastActivity('model-switch', `Switched R forecast model to ${event.target.value}`, {
+                        rModel: event.target.value
+                      });
+                    }}
                     aria-label="Select R forecast model"
                     className="rounded-lg border border-fuchsia-500/30 bg-slate-950 px-2 py-1.5 text-[11px] text-fuchsia-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
                   >
@@ -960,6 +1356,128 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
             )}
           </div>
 
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <section className="rounded-2xl border border-cyan-500/25 bg-slate-900/80 p-4 shadow-lg shadow-cyan-950/10" aria-label="Out-of-sample accuracy benchmark">
+              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-100">Out-of-Sample Accuracy Benchmark</h3>
+                  <p className="mt-1 text-[10px] text-slate-400">{commodity.name} · Final Review (all weekly grid)</p>
+                </div>
+                <span className="text-[10px] text-slate-500">MASE &lt; 1 beats Naive</span>
+              </div>
+              <div className="h-60">
+                {pipelineData.accuracy && accuracyBenchmarkData.some((row) => row.RMSE !== null || row.MASE !== null) ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={accuracyBenchmarkData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }} barGap={5}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                      <XAxis dataKey="model" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                      <YAxis
+                        yAxisId="rmse"
+                        tick={{ fill: '#94a3b8', fontSize: 9 }}
+                        tickFormatter={(value) => Number(value).toFixed(0)}
+                        label={{ value: 'RMSE (PHP/kg)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 9 }}
+                      />
+                      <YAxis
+                        yAxisId="mase"
+                        orientation="right"
+                        domain={[0, 'auto']}
+                        tick={{ fill: '#fbbf24', fontSize: 9 }}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                        formatter={(value, name) => [value === null ? '—' : Number(value).toFixed(2), name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 10 }} />
+                      <ReferenceLine
+                        yAxisId="mase"
+                        y={1}
+                        stroke="#fbbf24"
+                        strokeDasharray="5 4"
+                        label={{ value: 'MASE = 1', fill: '#fbbf24', fontSize: 9, position: 'insideTopRight' }}
+                      />
+                      <Bar yAxisId="rmse" dataKey="RMSE" name="RMSE" fill="#22d3ee" radius={[3, 3, 0, 0]} />
+                      <Bar yAxisId="mase" dataKey="MASE" name="MASE" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                    Accuracy metrics are unavailable for this commodity.
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-amber-500/25 bg-slate-900/80 p-4 shadow-lg shadow-amber-950/10" aria-label="Price spike alert trade-off">
+              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-100">Price-Spike Alert Trade-Off</h3>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    {commodity.name} · {selectedRModelName || rModel} · Final Review
+                  </p>
+                </div>
+                <div className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1" aria-label="Spike threshold">
+                  {[0.05, 0.1, 0.15].map((threshold) => (
+                    <button
+                      key={threshold}
+                      type="button"
+                      onClick={() => {
+                        setSpikeThreshold(threshold);
+                        trackForecastActivity('sensitivity-threshold', `Selected ${formatThreshold(threshold)} spike threshold`, {
+                          spikeThreshold: threshold
+                        });
+                      }}
+                      aria-pressed={spikeThreshold === threshold}
+                      className={`rounded-md px-2.5 py-1 text-[10px] font-mono transition ${
+                        spikeThreshold === threshold
+                          ? 'bg-amber-400 text-slate-950 font-bold'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {formatThreshold(threshold)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="h-60">
+                {pipelineData.sensitivity && spikeSensitivityChartData.some((row) =>
+                  row.Precision !== null || row.Recall !== null || row['F1-Score'] !== null
+                ) ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={spikeSensitivityChartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                      <XAxis dataKey="threshold" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                      <YAxis
+                        domain={[0, 1]}
+                        tick={{ fill: '#94a3b8', fontSize: 9 }}
+                        tickFormatter={(value) => `${Math.round(Number(value) * 100)}%`}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                        formatter={(value, name) => [value === null ? '—' : `${(Number(value) * 100).toFixed(1)}%`, name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 10 }} />
+                      <ReferenceLine x={formatThreshold(spikeThreshold)} stroke="#fbbf24" strokeDasharray="4 4" />
+                      <Bar dataKey="Precision" fill="#22d3ee" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="Recall" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                      <Line
+                        type="monotone"
+                        dataKey="F1-Score"
+                        stroke="#a78bfa"
+                        strokeWidth={2.5}
+                        connectNulls
+                        dot={{ r: 4, fill: '#a78bfa' }}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                    Spike sensitivity metrics are unavailable for this commodity and model.
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+
           {/* Impact Decomposition & Attribution Table */}
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 backdrop-blur-sm space-y-3">
             <div className="flex items-center justify-between">
@@ -1002,7 +1520,7 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
             </div>
           </div>
 
-          <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-lg shadow-cyan-950/20" aria-label="R Pipeline Outputs and Model Diagnostics">
+          <section id="r-pipeline-outputs" className="scroll-mt-24 bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-lg shadow-cyan-950/20" aria-label="R Pipeline Outputs and Model Diagnostics">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -1016,29 +1534,97 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                   Bundled R outputs are marked provisional proxy analyses; the 95% chart band uses R RMSE when interval bounds are not exported.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
-                <FileText className="w-4 h-4" />
-                Load R Pipeline CSV
-                <input
-                  type="file"
-                  accept=".csv"
-                  multiple
-                  onChange={handlePipelineFiles}
-                  className="sr-only"
-                  aria-label="Load R Pipeline CSV"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
+                  <FileText className="w-4 h-4" />
+                  Load R Pipeline CSV
+                  <input
+                    type="file"
+                    accept=".csv"
+                    multiple
+                    onChange={handlePipelineFiles}
+                    className="sr-only"
+                    aria-label="Load R Pipeline CSV"
+                  />
+                </label>
+                {loadedFileCount > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setHidePipelineBadges((hidden) => !hidden)}
+                      aria-expanded={!hidePipelineBadges}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white"
+                    >
+                      {hidePipelineBadges ? `Show Files (${loadedFileCount})` : 'Hide Files'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearAllPipelineFiles}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Clear All
+                    </button>
+                  </>
+                )}
+                {removedPipelineKeys.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={reloadBundledPipelineFiles}
+                    disabled={isReloadingBundled}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isReloadingBundled ? 'animate-spin' : ''}`} />
+                    {isReloadingBundled ? 'Reloading…' : 'Reset / Reload Bundled'}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2" aria-live="polite">
-              {Object.values(pipelineData).map((file) => (
-                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono text-emerald-300">
+              {!hidePipelineBadges && loadedPipelineFiles.map((file) => (
+                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
                   {file.filename} · {file.rowCount} rows
+                  <button
+                    type="button"
+                    onClick={() => removePipelineFile(file.key)}
+                    aria-label={`Remove ${file.filename}`}
+                    title={`Remove ${file.filename}`}
+                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-emerald-300/70 transition hover:bg-rose-500/20 hover:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-400"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 </span>
               ))}
-              {Object.keys(pipelineData).length === 0 && (
-                <span className="text-[11px] text-slate-500">Bundled R CSVs load automatically when available.</span>
+              {!hidePipelineBadges && customCsvFiles.map((file) => (
+                <span key={file.id || file.hash} className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-cyan-200">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {file.filename} · {file.rowCount} rows
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomCsvFiles((previous) => previous.filter((item) => item.hash !== file.hash));
+                      onRemoveCustomDataset?.(file.hash);
+                    }}
+                    aria-label={`Remove ${file.filename}`}
+                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-cyan-200/70 hover:bg-rose-500/20 hover:text-rose-200"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              {hidePipelineBadges && loadedFileCount > 0 && (
+                <span className="text-[11px] text-slate-500">
+                  {loadedFileCount} CSV badges hidden; loaded analytics remain available.
+                </span>
+              )}
+              {!hidePipelineBadges && loadedFileCount === 0 && (
+                <span className="text-[11px] text-slate-500">
+                  {removedPipelineKeys.length > 0
+                    ? 'CSV datasets cleared. Reload bundled files to restore defaults.'
+                    : 'Bundled R CSVs load automatically when available.'}
+                </span>
               )}
             </div>
 
@@ -1052,41 +1638,35 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-100">Interactive Spike Sensitivity</h3>
-                  <div className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1" aria-label="Spike threshold">
-                    {[0.05, 0.1, 0.15].map((threshold) => (
-                      <button
-                        key={threshold}
-                        type="button"
-                        onClick={() => setSpikeThreshold(threshold)}
-                        aria-pressed={spikeThreshold === threshold}
-                        className={`rounded-md px-2.5 py-1 text-[10px] font-mono transition ${
-                          spikeThreshold === threshold
-                            ? 'bg-amber-400 text-slate-950 font-bold'
-                            : 'text-slate-400 hover:text-slate-100'
-                        }`}
-                      >
-                        {formatThreshold(threshold)}
-                      </button>
-                    ))}
-                  </div>
                 </div>
                 <p className="text-[10px] text-slate-500">
                   {commodity.name} · {selectedRModelName || rModel} · R held-out sensitivity results
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: 'Precision', value: selectedSensitivityRecord?.precision, color: 'text-cyan-300' },
-                    { label: 'Recall', value: selectedSensitivityRecord?.recall, color: 'text-amber-300' },
-                    { label: 'F1-Score', value: selectedSensitivityRecord?.F1, color: 'text-emerald-300' }
+                    { label: 'Precision', metric: 'precision', color: 'text-cyan-300' },
+                    { label: 'Recall', metric: 'recall', color: 'text-amber-300' },
+                    { label: 'F1-Score', metric: 'f1', color: 'text-emerald-300' }
                   ].map((metric) => (
                     <div key={metric.label} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
                       <div className="text-[10px] text-slate-400">{metric.label}</div>
-                      <div className={`mt-1 text-lg font-bold font-mono ${metric.color}`}>
-                        {formatRate(metric.value)}
+                      <div className={`mt-1 font-bold font-mono ${formatSensitivityMetric(selectedSensitivityRecord, metric.metric).startsWith('N/A') ? 'text-[11px] leading-4' : 'text-lg'} ${metric.color}`}>
+                        {formatSensitivityMetric(selectedSensitivityRecord, metric.metric)}
                       </div>
                     </div>
                   ))}
                 </div>
+                {selectedSensitivityRecord && (
+                  <p className="text-[10px] font-mono text-slate-500">
+                    TP {formatSensitivityCount(selectedSensitivityRecord, 'true_positives')} ·
+                    {' '}FP {formatSensitivityCount(selectedSensitivityRecord, 'false_positives')} ·
+                    {' '}FN {formatSensitivityCount(selectedSensitivityRecord, 'false_negatives')}
+                    {getSensitivityCount(selectedSensitivityRecord, 'true_positives') === 0 &&
+                      getSensitivityCount(selectedSensitivityRecord, 'false_positives') === 0
+                      ? ' · 0 alerts'
+                      : ''}
+                  </p>
+                )}
                 {!selectedSensitivityRecord && (
                   <p className="text-[10px] text-slate-500">
                     No matching sensitivity row for this commodity, model, and threshold.
@@ -1148,36 +1728,59 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               </div>
             </div>
 
-            <div className="space-y-5">
-              {pipelineData.forecasts && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.forecasts.title}
-                  rows={pipelineData.forecasts.records}
-                  columns={PIPELINE_TABLES.forecasts.columns}
-                />
-              )}
-              {pipelineData.accuracy && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.accuracy.title}
-                  rows={pipelineData.accuracy.accuracyRows}
-                  columns={PIPELINE_TABLES.accuracy.columns}
-                />
-              )}
-              {pipelineData.sensitivity && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.sensitivity.title}
-                  rows={pipelineData.sensitivity.records}
-                  columns={PIPELINE_TABLES.sensitivity.columns}
-                />
-              )}
-              {pipelineData.diagnostics && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.diagnostics.title}
-                  rows={pipelineData.diagnostics.records}
-                  columns={PIPELINE_TABLES.diagnostics.columns}
-                />
-              )}
-            </div>
+            {(Object.keys(PIPELINE_TABLES).some((key) => pipelineData[key]) || customCsvFiles.length > 0) && (
+              <div className="space-y-3 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowRawCsvTables((shown) => !shown)}
+                  aria-expanded={showRawCsvTables}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] font-semibold text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
+                >
+                  {showRawCsvTables ? 'Hide Raw CSV Tables' : 'Show Raw CSV Tables'}
+                </button>
+                {showRawCsvTables && (
+                  <div className="space-y-5">
+                    {pipelineData.forecasts && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.forecasts.title}
+                        rows={pipelineData.forecasts.records}
+                        columns={PIPELINE_TABLES.forecasts.columns}
+                      />
+                    )}
+                    {pipelineData.accuracy && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.accuracy.title}
+                        rows={pipelineData.accuracy.accuracyRows}
+                        columns={PIPELINE_TABLES.accuracy.columns}
+                      />
+                    )}
+                    {pipelineData.sensitivity && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.sensitivity.title}
+                        rows={pipelineData.sensitivity.records}
+                        columns={PIPELINE_TABLES.sensitivity.columns}
+                      />
+                    )}
+                    {pipelineData.diagnostics && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.diagnostics.title}
+                        rows={pipelineData.diagnostics.records}
+                        columns={PIPELINE_TABLES.diagnostics.columns}
+                      />
+                    )}
+                    {customCsvFiles.map((file) => (
+                      <PipelineTable
+                        key={file.id || file.hash}
+                        id={`custom-csv-${file.hash}`}
+                        title={`${file.filename} · Custom CSV`}
+                        rows={file.records}
+                        columns={file.headers.slice(0, 12).map((header) => ({ key: header, label: header }))}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </div>
 
@@ -1209,7 +1812,11 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 max="12"
                 step="1"
                 value={horizon}
-                onChange={(e) => setHorizon(parseInt(e.target.value, 10))}
+                onChange={(e) => {
+                  const value = parseInt(e.target.value, 10);
+                  setHorizon(value);
+                  queueStressActivity(`Adjusted forecast horizon to ${value} weeks`, { horizon: value });
+                }}
                 className="w-full accent-emerald-500 cursor-pointer"
               />
               <div className="flex justify-between text-[10px] text-slate-500 font-mono">
@@ -1232,29 +1839,42 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               </div>
               <input
                 type="range"
-                min="50.00"
-                max="85.00"
+                min={Math.min(50, dieselPricePhp, dieselBaseline)}
+                max={Math.max(85, dieselPricePhp, dieselBaseline)}
                 step="0.50"
                 value={dieselPricePhp}
-                onChange={(e) => setDieselPricePhp(parseFloat(e.target.value))}
+                onChange={(e) => {
+                  const value = parseFloat(e.target.value);
+                  setDieselPricePhp(value);
+                  queueStressActivity(`Simulated Pampanga diesel at ₱${value.toFixed(2)}/L`, { dieselPricePhp: value });
+                }}
                 className="w-full accent-amber-500 cursor-pointer"
               />
               {/* Quick Presets */}
               <div className="flex items-center gap-1.5 pt-1">
                 <button
-                  onClick={() => setDieselPricePhp(65.50)}
+                  onClick={() => {
+                    setDieselPricePhp(dieselBaseline);
+                    trackForecastActivity('stress-simulation', `Reset diesel to baseline ₱${dieselBaseline.toFixed(2)}/L`, { dieselPricePhp: dieselBaseline });
+                  }}
                   className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200"
                 >
-                  Base ₱65.50
+                  Base ₱{dieselBaseline.toFixed(2)}
                 </button>
                 <button
-                  onClick={() => setDieselPricePhp(75.00)}
+                  onClick={() => {
+                    setDieselPricePhp(75.00);
+                    trackForecastActivity('stress-simulation', 'Applied diesel price shock at ₱75.00/L', { dieselPricePhp: 75.00 });
+                  }}
                   className="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20"
                 >
                   +Shock ₱75
                 </button>
                 <button
-                  onClick={() => setDieselPricePhp(58.00)}
+                  onClick={() => {
+                    setDieselPricePhp(58.00);
+                    trackForecastActivity('stress-simulation', 'Applied diesel relief at ₱58.00/L', { dieselPricePhp: 58.00 });
+                  }}
                   className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20"
                 >
                   -Relief ₱58
@@ -1275,7 +1895,12 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               </div>
               <select
                 value={weatherStationId}
-                onChange={(e) => setWeatherStationId(e.target.value)}
+                onChange={(e) => {
+                  setWeatherStationId(e.target.value);
+                  trackForecastActivity('stress-simulation', `Selected PAGASA station ${e.target.options[e.target.selectedIndex].text}`, {
+                    weatherStationId: e.target.value
+                  });
+                }}
                 className="w-full bg-slate-950 border border-slate-700/80 text-slate-200 text-xs rounded-xl px-3 py-2 font-medium"
               >
                 {WEATHER_STATIONS.map((st) => (
@@ -1305,7 +1930,11 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 max="250"
                 step="25"
                 value={rainfallAnomalyMm}
-                onChange={(e) => setRainfallAnomalyMm(parseInt(e.target.value, 10))}
+                onChange={(e) => {
+                  const value = parseInt(e.target.value, 10);
+                  setRainfallAnomalyMm(value);
+                  queueStressActivity(`Simulated rainfall anomaly at ${value > 0 ? '+' : ''}${value} mm`, { rainfallAnomalyMm: value });
+                }}
                 className="w-full accent-cyan-500 cursor-pointer"
               />
             </div>
@@ -1329,7 +1958,10 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 ].map((lvl) => (
                   <button
                     key={lvl.id}
-                    onClick={() => setTyphoonSeverity(lvl.id)}
+                    onClick={() => {
+                      setTyphoonSeverity(lvl.id);
+                      trackForecastActivity('stress-simulation', `Set typhoon warning to ${lvl.label}`, { typhoonSeverity: lvl.id });
+                    }}
                     className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer font-medium text-[11px] ${
                       typhoonSeverity === lvl.id
                         ? lvl.id === 'SEVERE'

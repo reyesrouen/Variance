@@ -9,10 +9,18 @@ import {
   Lock,
   AlertTriangle,
   XCircle,
-  Cpu
+  Cpu,
+  Search
 } from 'lucide-react';
 
-export default function Navbar({ activeTab, setActiveTab, circuitBreakerStatus }) {
+export default function Navbar({
+  activeTab,
+  setActiveTab,
+  circuitBreakerStatus,
+  onOpenDatasetExplorer,
+  onOpenUsageHistory,
+  usageCount = 0
+}) {
   const navItems = [
     { id: 'dashboard', label: 'Executive Dashboard', icon: BarChart3 },
     { id: 'forecasting', label: 'Forecasting Studio', icon: LineChart },
@@ -54,10 +62,8 @@ export default function Navbar({ activeTab, setActiveTab, circuitBreakerStatus }
         <div className="flex items-center justify-between h-16">
           {/* Brand Identity */}
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 p-0.5 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-              <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-              </div>
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-amber-100/80 bg-stone-100 p-1 shadow-lg shadow-black/20">
+              <img src="/AGRI.png" alt="AgriTrace Logo" className="h-full w-full rounded-lg object-contain" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -96,6 +102,25 @@ export default function Navbar({ activeTab, setActiveTab, circuitBreakerStatus }
 
           {/* Capstone Section E Tri-State Status Badge: 'INTEGRITY VERIFIED' | 'DATA QUALITY WARNING' | 'UPDATE BLOCKED' */}
           <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenDatasetExplorer}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-2 text-xs text-slate-300 hover:border-emerald-500/40 hover:text-emerald-200"
+              aria-label="Search datasets (Ctrl+K)"
+              title="Search datasets (Ctrl+K)"
+            >
+              <Search className="h-4 w-4" />
+              <span className="hidden xl:inline">Datasets</span>
+              <kbd className="hidden 2xl:inline rounded border border-slate-700 px-1 text-[9px] text-slate-500">Ctrl K</kbd>
+            </button>
+            <button
+              onClick={onOpenUsageHistory}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-2 text-xs text-slate-300 hover:border-emerald-500/40 hover:text-emerald-200"
+              aria-label={`Open usage history, ${usageCount} events`}
+              title="Recent Activity & Usage History"
+            >
+              <Activity className="h-4 w-4" />
+              <span className="hidden xl:inline">{usageCount}</span>
+            </button>
             <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-full text-xs font-mono border transition-colors ${status.classes}`}>
               <span className={`w-2 h-2 rounded-full ${status.dotClass}`} />
               <StatusIcon className="w-3.5 h-3.5" />

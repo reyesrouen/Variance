@@ -15,9 +15,9 @@ export const COMMODITIES_METADATA = [
     category: 'Condiments & Bulbs',
     ias41Classification: 'AGRICULTURAL_PRODUCE',
     unit: 'PHP/kg',
-    currentPrice: 180.0,            // Active spot market gross rate (DA/PSA)
-    fvlctsPerKg: 170.20,            // IAS 41 Fair Value Less Costs to Sell
-    estimatedCostsToSellPerKg: 9.80, // Brokerage (₱4.50) + DA/LGU levy (₱1.80) + Bagging (₱3.50)
+    currentPrice: 150.00,           // December 2026 DA retail baseline
+    fvlctsPerKg: 141.25,            // IAS 41 Fair Value Less Costs to Sell
+    estimatedCostsToSellPerKg: 8.75,
     priceChange7d: +3.5,
     volatility: 'HIGH',
     volatilityIndex: 18.4,
@@ -49,9 +49,10 @@ export const COMMODITIES_METADATA = [
     category: 'Grains & Staples',
     ias41Classification: 'INVENTORY_IAS2', // Converted at mill gate from raw palay
     unit: 'PHP/kg',
-    currentPrice: 48.50,
-    fvlctsPerKg: 45.59,
-    estimatedCostsToSellPerKg: 2.91,
+    currentPrice: 50.00,
+    fvlctsPerKg: 47.05,
+    estimatedCostsToSellPerKg: 2.95,
+    priceBenchmarkNote: 'DA Bantay Presyo reference: Well-Milled ₱52.00/kg · Premium ₱60.00/kg',
     priceChange7d: +0.4,
     volatility: 'LOW',
     volatilityIndex: 4.2,
@@ -66,9 +67,9 @@ export const COMMODITIES_METADATA = [
     category: 'Grains & Staples',
     ias41Classification: 'INVENTORY_IAS2',
     unit: 'PHP/kg',
-    currentPrice: 62.00,
-    fvlctsPerKg: 58.14,
-    estimatedCostsToSellPerKg: 3.86,
+    currentPrice: 60.00,
+    fvlctsPerKg: 56.00,
+    estimatedCostsToSellPerKg: 4.00,
     priceChange7d: +1.1,
     volatility: 'LOW',
     volatilityIndex: 5.6,
@@ -83,9 +84,9 @@ export const COMMODITIES_METADATA = [
     category: 'Vegetables',
     ias41Classification: 'AGRICULTURAL_PRODUCE',
     unit: 'PHP/kg',
-    currentPrice: 83.10,
-    fvlctsPerKg: 74.70,
-    estimatedCostsToSellPerKg: 8.40,
+    currentPrice: 75.00,
+    fvlctsPerKg: 66.97,
+    estimatedCostsToSellPerKg: 8.03,
     priceChange7d: +12.8,
     volatility: 'VERY_HIGH',
     volatilityIndex: 26.1,
@@ -111,6 +112,8 @@ export const COMMODITIES_METADATA = [
     regions: ['Pampanga (Region III)', 'Ilocos', 'NCR (Metro Manila)']
   }
 ];
+
+export const PAMPANGA_DIESEL_BASELINE_PHP = 56.50;
 
 // Historical weekly series extracted from pampanga_aligned_weekly.csv & ncr_red_onions_weekly.csv
 export const HISTORICAL_SERIES = {

@@ -1,22 +1,199 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import DashboardView from './components/DashboardView';
 import ForecastingView from './components/ForecastingView';
 import ProvenanceLedgerView from './components/ProvenanceLedgerView';
 import AuditLogView from './components/AuditLogView';
+import DatasetExplorerModal from './components/DatasetExplorerModal';
+import UsageHistoryPanel from './components/UsageHistoryPanel';
+import { COMMODITIES_METADATA, PAMPANGA_DIESEL_BASELINE_PHP } from './data/commoditiesData';
 import { INITIAL_BATCHES } from './data/provenanceBatches';
-import { verifyBatchIntegrity } from './utils/cryptoSimulator';
+import { sha256Sync, verifyBatchIntegrity } from './utils/cryptoSimulator';
 import { testImpairmentAndNRV } from './utils/ias41Valuation';
 import { ShieldCheck, Database, GitCommit, Info } from 'lucide-react';
 
+const USAGE_HISTORY_STORAGE_KEY = 'variance:usage-history:v1';
+const CUSTOM_DATASET_STORAGE_PREFIX = 'variance:custom-csv:';
+
 export default function App() {
+  const [initialUsageHistory] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(USAGE_HISTORY_STORAGE_KEY);
+      if (!saved) return { entries: [], error: '' };
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) throw new Error('Stored activity history is not a list.');
+      return { entries: parsed, error: '' };
+    } catch (error) {
+      return {
+        entries: [],
+        error: `Unable to read usage history: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+  });
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedCommodityId, setSelectedCommodityId] = useState('onions_red');
+  const [marketPrices, setMarketPrices] = useState(() => Object.fromEntries(
+    COMMODITIES_METADATA.map((commodity) => [commodity.id, commodity.currentPrice])
+  ));
+  const [dieselBaseline, setDieselBaseline] = useState(PAMPANGA_DIESEL_BASELINE_PHP);
+  const [usageHistory, setUsageHistory] = useState(initialUsageHistory.entries);
+  const [usageStorageError, setUsageStorageError] = useState(initialUsageHistory.error);
+  const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
+  const [datasetExplorerOpen, setDatasetExplorerOpen] = useState(false);
+  const [datasetSearchQuery, setDatasetSearchQuery] = useState('');
+  const [customDatasets, setCustomDatasets] = useState([]);
+  const [focusedPipelineKey, setFocusedPipelineKey] = useState(null);
+  const [focusedCustomHash, setFocusedCustomHash] = useState(null);
+  const [forecastRestoreState, setForecastRestoreState] = useState(null);
   const [batches, setBatches] = useState(INITIAL_BATCHES);
   const [circuitBreakerStatus, setCircuitBreakerStatus] = useState('OPERATIONAL'); // 'OPERATIONAL' | 'HALTED' | 'WARNING'
   const [tamperedInfo, setTamperedInfo] = useState(null);
   const [defenseTourOpen, setDefenseTourOpen] = useState(false);
   const [defenseTourStep, setDefenseTourStep] = useState(0);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(USAGE_HISTORY_STORAGE_KEY, JSON.stringify(usageHistory));
+    } catch (error) {
+      setUsageStorageError(`Unable to save usage history: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [usageHistory]);
+
+  useEffect(() => {
+    const handleShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setDatasetExplorerOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+
+  const trackActivity = (action, summary, tag, snapshot = {}) => {
+    const timestamp = new Date().toISOString();
+    const state = {
+      activeTab,
+      selectedCommodityId,
+      marketPrices,
+      dieselBaseline,
+      ...snapshot
+    };
+    const digestPayload = { timestamp, action, summary, tag, state };
+    const entry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      ...digestPayload,
+      digest: sha256Sync(JSON.stringify(digestPayload))
+    };
+    setUsageHistory((previous) => [entry, ...previous].slice(0, 50));
+  };
+
+  const handleSelectDataset = (dataset) => {
+    setActiveTab('forecasting');
+    setDatasetExplorerOpen(false);
+    if (dataset.type === 'bundled') {
+      setFocusedPipelineKey(dataset.key);
+      trackActivity('dataset-load', `Opened ${dataset.filename} in R Pipeline`, dataset.filename, {
+        activeTab: 'forecasting',
+        dataset: { type: 'bundled', key: dataset.key, filename: dataset.filename }
+      });
+      return;
+    }
+
+    setFocusedCustomHash(dataset.hash);
+    trackActivity('csv-load', `Loaded ${dataset.filename} into R Pipeline`, dataset.filename, {
+      activeTab: 'forecasting',
+      dataset: {
+        type: 'custom',
+        hash: dataset.hash,
+        filename: dataset.filename,
+        url: dataset.url || ''
+      }
+    });
+  };
+
+  const handleAddCustomDataset = (input) => {
+    const hash = sha256Sync(input.text);
+    const dataset = {
+      ...input,
+      id: `custom-${hash.slice(0, 12)}`,
+      type: 'custom',
+      hash
+    };
+    setCustomDatasets((previous) => [dataset, ...previous.filter((item) => item.hash !== hash)]);
+    try {
+      window.localStorage.setItem(`${CUSTOM_DATASET_STORAGE_PREFIX}${hash}`, input.text);
+      setUsageStorageError('');
+      setUsageStorageError('');
+    } catch (error) {
+      setUsageStorageError(`CSV loaded for this session but could not be saved for later restore: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    handleSelectDataset(dataset);
+  };
+
+  const handleRemoveCustomDataset = (hash) => {
+    setCustomDatasets((previous) => previous.filter((dataset) => dataset.hash !== hash));
+    setFocusedCustomHash((current) => current === hash ? null : current);
+  };
+
+  const restoreUsageEntry = (entry) => {
+    const snapshot = entry.state || {};
+    if (snapshot.activeTab) setActiveTab(snapshot.activeTab);
+    if (snapshot.selectedCommodityId) setSelectedCommodityId(snapshot.selectedCommodityId);
+    if (snapshot.marketPrices) setMarketPrices(snapshot.marketPrices);
+    if (Number.isFinite(snapshot.dieselBaseline)) setDieselBaseline(snapshot.dieselBaseline);
+    if (snapshot.forecast) {
+      setForecastRestoreState({ ...snapshot.forecast, restoreId: `${entry.id}-${Date.now()}` });
+      setActiveTab('forecasting');
+    }
+    if (snapshot.dataset?.type === 'bundled') {
+      setFocusedPipelineKey(snapshot.dataset.key);
+      setActiveTab('forecasting');
+    } else if (snapshot.dataset?.type === 'custom') {
+      try {
+        const text = window.localStorage.getItem(`${CUSTOM_DATASET_STORAGE_PREFIX}${snapshot.dataset.hash}`);
+        if (!text) throw new Error('The saved custom CSV is no longer available.');
+        const dataset = {
+          id: `restore-${entry.id}`,
+          filename: snapshot.dataset.filename,
+          text,
+          hash: snapshot.dataset.hash,
+          url: snapshot.dataset.url || '',
+          source: 'restore',
+          type: 'custom'
+        };
+        setCustomDatasets((previous) => [dataset, ...previous.filter((item) => item.hash !== dataset.hash)]);
+        setFocusedCustomHash(dataset.hash);
+        setActiveTab('forecasting');
+      } catch (error) {
+        setUsageStorageError(`Unable to restore custom CSV: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (snapshot.query) {
+      setDatasetSearchQuery(snapshot.query);
+      setDatasetExplorerOpen(true);
+    }
+    setUsageHistoryOpen(false);
+  };
+
+  const handleSpotPriceUpdate = (commodityId, price) => {
+    const nextPrices = { ...marketPrices, [commodityId]: price };
+    setMarketPrices(nextPrices);
+    const commodity = COMMODITIES_METADATA.find((item) => item.id === commodityId);
+    trackActivity('spot-price-update', `Updated ${commodity?.name || commodityId} spot price to ₱${price.toFixed(2)}/kg`, commodity?.name || commodityId, {
+      selectedCommodityId: commodityId,
+      marketPrices: nextPrices,
+      activeTab: 'dashboard'
+    });
+  };
+
+  const handleDieselBaselineUpdate = (price) => {
+    setDieselBaseline(price);
+    trackActivity('diesel-price-update', `Updated Pampanga diesel baseline to ₱${price.toFixed(2)}/L`, 'Pampanga diesel', {
+      dieselBaseline: price,
+      activeTab: 'dashboard'
+    });
+  };
 
   // Toggle Tamper State for a Batch (Directly simulates demo_security_halt.R)
   const handleTamperToggle = (batchId) => {
@@ -149,6 +326,9 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         circuitBreakerStatus={circuitBreakerStatus}
+        onOpenDatasetExplorer={() => setDatasetExplorerOpen(true)}
+        onOpenUsageHistory={() => setUsageHistoryOpen(true)}
+        usageCount={usageHistory.length}
       />
 
       {/* Main Container */}
@@ -159,6 +339,11 @@ export default function App() {
             batches={batches}
             circuitBreakerStatus={circuitBreakerStatus}
             onNavigate={(tab) => setActiveTab(tab)}
+            marketPrices={marketPrices}
+            dieselBaseline={dieselBaseline}
+            onUpdateSpotPrice={handleSpotPriceUpdate}
+            onUpdateDieselBaseline={handleDieselBaselineUpdate}
+            onTrackActivity={trackActivity}
           />
         )}
 
@@ -167,6 +352,17 @@ export default function App() {
             selectedCommodityId={selectedCommodityId}
             onSelectCommodity={(id) => setSelectedCommodityId(id)}
             defenseTourStep={defenseTourStep}
+            marketPrices={marketPrices}
+            dieselBaseline={dieselBaseline}
+            onTrackActivity={trackActivity}
+            customDatasets={customDatasets}
+            onRegisterCustomDataset={handleAddCustomDataset}
+            onRemoveCustomDataset={handleRemoveCustomDataset}
+            focusedCustomHash={focusedCustomHash}
+            onCustomFocusConsumed={() => setFocusedCustomHash(null)}
+            focusedPipelineKey={focusedPipelineKey}
+            onPipelineFocusConsumed={() => setFocusedPipelineKey(null)}
+            restoreState={forecastRestoreState}
           />
         )}
 
@@ -185,6 +381,35 @@ export default function App() {
           <AuditLogView circuitBreakerStatus={circuitBreakerStatus} defenseTourStep={defenseTourStep} />
         )}
       </main>
+
+      <DatasetExplorerModal
+        isOpen={datasetExplorerOpen}
+        customDatasets={customDatasets}
+        query={datasetSearchQuery}
+        onQueryChange={setDatasetSearchQuery}
+        onClose={() => setDatasetExplorerOpen(false)}
+        onSelectDataset={handleSelectDataset}
+        onAddCustomDataset={handleAddCustomDataset}
+        onSearch={(query) => {
+          setDatasetSearchQuery(query);
+          trackActivity('dataset-search', `Searched datasets for “${query || 'all'}”`, 'Dataset Explorer', {
+            query,
+            activeTab
+          });
+        }}
+      />
+      <UsageHistoryPanel
+        entries={usageHistory}
+        isOpen={usageHistoryOpen}
+        onToggle={() => setUsageHistoryOpen((open) => !open)}
+        onClear={() => setUsageHistory([])}
+        onRestore={restoreUsageEntry}
+      />
+      {usageStorageError && (
+        <div role="alert" className="fixed bottom-20 left-5 z-40 max-w-sm rounded-lg border border-amber-500/30 bg-slate-900 px-3 py-2 text-[10px] text-amber-200 shadow-lg">
+          {usageStorageError}
+        </div>
+      )}
 
       <div className="fixed bottom-5 right-5 z-40">
         {defenseTourOpen && (

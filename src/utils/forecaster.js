@@ -6,6 +6,7 @@
  * 3. IAS 41 Fair Value Less Costs to Sell (FVLCTS) adjustments
  */
 
+import { PAMPANGA_DIESEL_BASELINE_PHP } from '../data/commoditiesData';
 import { calculateFVLCTS } from './ias41Valuation';
 import { COMMODITY_EXOGENOUS_SENSITIVITIES, WEATHER_STATIONS } from '../data/weatherFuelData';
 
@@ -128,8 +129,8 @@ export function estimateMultivariatePrice({
   commodityName = 'Red Onions',
   horizon = 4,
   modelType = 'sarimax', // 'sarimax' | 'prophet' | 'holt_winters' | 'naive'
-  dieselPricePhp = 65.50, // Benchmark DOE Pampanga pump price
-  baseDieselPricePhp = 65.50,
+  dieselPricePhp = PAMPANGA_DIESEL_BASELINE_PHP,
+  baseDieselPricePhp = PAMPANGA_DIESEL_BASELINE_PHP,
   weatherStationId = 'clark',
   typhoonSeverity = 'NORMAL', // 'NORMAL' | 'WARNING' | 'SEVERE'
   rainfallAnomalyMm = 0 // Deviations from 30-year station normals

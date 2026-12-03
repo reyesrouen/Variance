@@ -20,11 +20,24 @@ import {
   DollarSign,
   Scale,
   FileSpreadsheet,
-  CheckCircle2
+  CheckCircle2,
+  Pencil,
+  Save,
+  X
 } from 'lucide-react';
-import { COMMODITIES_METADATA } from '../data/commoditiesData';
+import { COMMODITIES_METADATA, PAMPANGA_DIESEL_BASELINE_PHP } from '../data/commoditiesData';
 import { calculateFVLCTS } from '../utils/ias41Valuation';
 import { parseCsv } from '../utils/csvParser';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  CartesianGrid,
+  Legend,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
 
 const R_STRESS_COMMODITY_CODES = {
   onions_red: 'red_onions',
@@ -55,7 +68,12 @@ export default function DashboardView({
   onSelectCommodity, 
   batches, 
   circuitBreakerStatus, 
-  onNavigate 
+  onNavigate,
+  marketPrices = {},
+  dieselBaseline = PAMPANGA_DIESEL_BASELINE_PHP,
+  onUpdateSpotPrice,
+  onUpdateDieselBaseline,
+  onTrackActivity
 }) {
   // Aggregate IAS 41 Statistics
   const totalCarryingValue = batches.reduce((acc, b) => acc + (b.totalCarryingValuePhp || 0), 0);
@@ -68,11 +86,25 @@ export default function DashboardView({
   const flaggedCount = batches.filter(b => b.status === 'flagged').length;
   const deliveredCount = batches.filter(b => b.status === 'delivered').length;
 
-  const avgPrice = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.currentPrice, 0) / COMMODITIES_METADATA.length).toFixed(1);
-  const avgFvlcts = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.fvlctsPerKg, 0) / COMMODITIES_METADATA.length).toFixed(1);
+  const liveCommodities = COMMODITIES_METADATA.map((commodity) => {
+    const grossPrice = marketPrices[commodity.id] ?? commodity.currentPrice;
+    const valuation = calculateFVLCTS(commodity.id, grossPrice);
+    return {
+      ...commodity,
+      currentPrice: grossPrice,
+      fvlctsPerKg: valuation.fvlctsPerKg,
+      estimatedCostsToSellPerKg: valuation.costsBreakdown.totalCostsToSellPerKg
+    };
+  });
+  const avgPrice = (liveCommodities.reduce((acc, c) => acc + c.currentPrice, 0) / liveCommodities.length).toFixed(1);
+  const avgFvlcts = (liveCommodities.reduce((acc, c) => acc + c.fvlctsPerKg, 0) / liveCommodities.length).toFixed(1);
   const avgVolatility = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.volatilityIndex, 0) / COMMODITIES_METADATA.length).toFixed(1);
   const [rStressValuations, setRStressValuations] = React.useState(null);
   const [rStressError, setRStressError] = React.useState('');
+  const [editingCommodityId, setEditingCommodityId] = React.useState(null);
+  const [spotPriceDraft, setSpotPriceDraft] = React.useState('');
+  const [dieselPriceDraft, setDieselPriceDraft] = React.useState(String(dieselBaseline));
+  const [priceEditorError, setPriceEditorError] = React.useState('');
 
   React.useEffect(() => {
     let active = true;
@@ -116,6 +148,14 @@ export default function DashboardView({
     loadStressValuations();
     return () => { active = false; };
   }, []);
+
+  const stressChartData = liveCommodities
+    .filter((commodity) => rStressValuations?.[commodity.id])
+    .map((commodity) => ({
+      commodity: commodity.name,
+      currentCarryingValue: commodity.fvlctsPerKg,
+      empiricalP05: rStressValuations[commodity.id].lowerBound
+    }));
 
   return (
     <div className="space-y-6">
@@ -230,7 +270,7 @@ export default function DashboardView({
           <div className="mt-3 flex items-center justify-between">
             <div>
               <div className="text-[11px] text-slate-400">Diesel 7d Lag</div>
-              <div className="text-base font-bold text-slate-200 font-mono">PHP 65.50/L</div>
+              <div className="text-base font-bold text-slate-200 font-mono">PHP {dieselBaseline.toFixed(2)}/L</div>
             </div>
             <div className="text-right">
               <div className="text-[11px] text-slate-400">Rainfall 14d Lag</div>
@@ -240,8 +280,63 @@ export default function DashboardView({
           <div className="mt-2 text-xs text-amber-400 text-[11px] font-mono">
             Cost-to-sell transport impact: +₱0.45/kg
           </div>
+          <div className="mt-2 inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[9px] font-semibold text-emerald-300">
+            Dec 2026 DOE / DA Bantay Presyo Synced
+          </div>
         </div>
       </div>
+
+      <section className="rounded-2xl border border-rose-500/25 bg-slate-900/80 p-5 shadow-lg shadow-rose-950/10" aria-label="Pampanga IAS 41 and IAS 2 stress valuation comparison">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-100">Pampanga Portfolio — Worst-Case Stress Valuation</h2>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Current carrying value vs. empirical P05 R forecast · PHP/kg · IAS 41 / IAS 2
+            </p>
+          </div>
+          <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-semibold text-rose-300">
+            Lower-tail exposure
+          </span>
+        </div>
+        <div className="h-64">
+          {stressChartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stressChartData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }} barGap={6}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis dataKey="commodity" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                <YAxis
+                  tick={{ fill: '#94a3b8', fontSize: 9 }}
+                  tickFormatter={(value) => `₱${Number(value).toFixed(0)}`}
+                />
+                <Tooltip
+                  contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                  formatter={(value, name) => [`PHP ${Number(value).toFixed(2)}/kg`, name]}
+                />
+                <Legend wrapperStyle={{ fontSize: 10 }} />
+                <Bar
+                  dataKey="currentCarryingValue"
+                  name="Current carrying value"
+                  fill="#22d3ee"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="empiricalP05"
+                  name="Empirical P05 stress"
+                  fill="#fb7185"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              {rStressValuations === null ? 'Loading R forecast stress values…' : 'No Pampanga R stress values are available.'}
+            </div>
+          )}
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">
+          P05 is the empirical 5th percentile of final-review, unobserved R FVLCTS forecasts; the bundled analysis is provisional.
+        </p>
+      </section>
 
       {/* Main Content: Commodity Valuation Portfolio & Provenance Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -263,9 +358,11 @@ export default function DashboardView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {COMMODITIES_METADATA.map((com) => {
+            {liveCommodities.map((com) => {
               const Icon = ICON_MAP[com.iconName] || Wheat;
               const isPositive = com.priceChange7d >= 0;
+              const stressValue = rStressValuations?.[com.id]?.lowerBound;
+              const stressMargin = stressValue === undefined ? null : Number((stressValue - com.fvlctsPerKg).toFixed(2));
 
               return (
                 <div
@@ -273,6 +370,10 @@ export default function DashboardView({
                   onClick={() => {
                     onSelectCommodity(com.id);
                     onNavigate('forecasting');
+                    onTrackActivity?.('commodity-switch', `Selected ${com.name}`, com.name, {
+                      activeTab: 'forecasting',
+                      selectedCommodityId: com.id
+                    });
                   }}
                   className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 hover:border-emerald-500/40 hover:bg-slate-900/90 transition-all cursor-pointer group shadow-sm"
                 >
@@ -304,6 +405,7 @@ export default function DashboardView({
                       <div className={`text-[10px] font-mono mt-0.5 ${isPositive ? 'text-amber-400' : 'text-emerald-400'}`}>
                         {isPositive ? '+' : ''}{com.priceChange7d}% 7d
                       </div>
+                      {com.priceBenchmarkNote && <div className="mt-1 text-[9px] leading-tight text-slate-500">{com.priceBenchmarkNote}</div>}
                     </div>
 
                     <div className="bg-emerald-950/20 p-2.5 rounded-xl border border-emerald-500/30">
@@ -331,7 +433,7 @@ export default function DashboardView({
                       </div>
                       <div className="text-[9px] text-slate-500">
                         {rStressValuations?.[com.id]
-                          ? `Provisional R forecast empirical P05 · ${rStressValuations[com.id].forecastCount} rows`
+                          ? `P05 margin vs current carrying: ${stressMargin < 0 ? '−' : '+'}₱${Math.abs(stressMargin).toFixed(2)}/kg · ${rStressValuations[com.id].forecastCount} rows`
                           : 'Empirical 5th percentile of final-review R FVLCTS forecasts'}
                       </div>
                     </div>
@@ -343,6 +445,56 @@ export default function DashboardView({
                       }`}>
                         {rStressValuations[com.id].nrvRisk ? 'IAS 2 NRV risk' : 'No IAS 2 flag'}
                       </span>
+                    )}
+                  </div>
+
+                  <div className="mt-3">
+                    {editingCommodityId === com.id ? (
+                      <form
+                        onClick={(event) => event.stopPropagation()}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const spot = Number(spotPriceDraft);
+                          const diesel = Number(dieselPriceDraft);
+                          if (!Number.isFinite(spot) || spot < 0 || !Number.isFinite(diesel) || diesel < 0) {
+                            setPriceEditorError('Enter valid non-negative prices for both fields.');
+                            return;
+                          }
+                          onUpdateSpotPrice?.(com.id, spot);
+                          onUpdateDieselBaseline?.(diesel);
+                          setPriceEditorError('');
+                          setEditingCommodityId(null);
+                        }}
+                        className="space-y-2 rounded-xl border border-cyan-500/25 bg-slate-950/70 p-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-semibold text-cyan-200">Update Current Spot / Pump Cost</span>
+                          <button type="button" aria-label="Close price editor" onClick={() => setEditingCommodityId(null)} className="text-slate-500 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+                        </div>
+                        <label className="block text-[9px] text-slate-400">
+                          Spot price (PHP/kg)
+                          <input type="number" min="0" step="0.01" value={spotPriceDraft} onChange={(event) => setSpotPriceDraft(event.target.value)} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500" />
+                        </label>
+                        <label className="block text-[9px] text-slate-400">
+                          Pampanga diesel baseline (PHP/L)
+                          <input type="number" min="0" step="0.01" value={dieselPriceDraft} onChange={(event) => setDieselPriceDraft(event.target.value)} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500" />
+                        </label>
+                        <button type="submit" className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-[10px] font-bold text-slate-950 hover:bg-cyan-400"><Save className="h-3.5 w-3.5" /> Save &amp; Recalculate IAS Valuation</button>
+                        {priceEditorError && <p role="alert" className="text-[10px] text-rose-300">{priceEditorError}</p>}
+                      </form>
+                    ) : (
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setEditingCommodityId(com.id);
+                          setSpotPriceDraft(com.currentPrice.toFixed(2));
+                          setDieselPriceDraft(String(dieselBaseline));
+                          setPriceEditorError('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] font-medium text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+                      >
+                        <Pencil className="h-3 w-3" /> Update Current Spot / Pump Cost
+                      </button>
                     )}
                   </div>
 
