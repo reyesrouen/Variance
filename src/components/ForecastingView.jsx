@@ -32,7 +32,9 @@ import {
   Activity,
   MapPin,
   Wind,
-  ShieldCheck
+  ShieldCheck,
+  X,
+  Trash2
 } from 'lucide-react';
 import {
   COMMODITIES_METADATA,
@@ -149,18 +151,61 @@ function formatRate(value) {
   return parsed === null ? '—' : `${(parsed <= 1 ? parsed * 100 : parsed).toFixed(1)}%`;
 }
 
+function normalizeCsvName(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function getCsvField(record, aliases) {
+  const keys = new Set(aliases.map(normalizeCsvName));
+  const entry = Object.entries(record || {}).find(([key]) => keys.has(normalizeCsvName(key)));
+  return entry ? entry[1] : undefined;
+}
+
+function normalizeSpikeThreshold(value) {
+  const source = String(value ?? '').trim();
+  let parsed = Number(source.replace(/%$/, ''));
+  if (!Number.isFinite(parsed)) return null;
+  if (source.endsWith('%') || parsed > 1) parsed /= 100;
+  return Number(parsed.toFixed(4));
+}
+
+function normalizeHorizon(value) {
+  const match = String(value ?? '').match(/\d+/);
+  return match ? Number(match[0]) : null;
+}
+
+function getSensitivityMetric(record, metric) {
+  const aliases = metric === 'f1' ? ['f1', 'f1_score', 'f1score'] : [metric];
+  const rawValue = getCsvField(record, aliases);
+  if (typeof rawValue === 'string' && rawValue.trim().endsWith('%')) {
+    const percentage = Number(rawValue.trim().slice(0, -1));
+    return Number.isFinite(percentage) ? percentage / 100 : null;
+  }
+  return numericCsvValue(rawValue);
+}
+
+function getSensitivityCount(record, count) {
+  const aliases = {
+    true_positives: ['true_positives', 'tp'],
+    false_positives: ['false_positives', 'fp'],
+    false_negatives: ['false_negatives', 'fn']
+  };
+  return numericCsvValue(getCsvField(record, aliases[count]));
+}
+
 function modelMatchesFamily(model, family) {
   const normalized = String(model || '').trim().toLowerCase();
   if (family === 'SARIMAX') return normalized.includes('sarimax');
   if (family === 'Prophet') return normalized.includes('prophet');
   if (family === 'ETS') return normalized === 'ets' || normalized.includes('holt') || normalized.includes('exponential smoothing');
-  return normalized === 'naive';
+  return normalized.includes('naive') && !normalized.includes('seasonal');
 }
 
 function findRModelName(records, commodityCode, family) {
   const models = [...new Set(
     records
-      .filter((record) => record.commodity === commodityCode && modelMatchesFamily(record.model, family))
+      .filter((record) => normalizeCsvName(getCsvField(record, ['commodity'])) === normalizeCsvName(commodityCode) &&
+        modelMatchesFamily(getCsvField(record, ['model']), family))
       .map((record) => record.model)
   )];
   if (family === 'Prophet') {
@@ -175,9 +220,59 @@ function findRModelName(records, commodityCode, family) {
   return models[0] || null;
 }
 
+function findSensitivityRecord(records, {
+  commodityCode,
+  commodityName,
+  modelFamily,
+  preferredModelName,
+  threshold,
+  activeHorizon
+}) {
+  const commodityNames = new Set([normalizeCsvName(commodityCode), normalizeCsvName(commodityName)]);
+  const matchingRows = records.filter((record) =>
+    commodityNames.has(normalizeCsvName(getCsvField(record, ['commodity']))) &&
+    modelMatchesFamily(getCsvField(record, ['model']), modelFamily) &&
+    normalizeSpikeThreshold(getCsvField(record, ['threshold', 'spike_threshold'])) === threshold
+  );
+  const preferredRows = matchingRows.filter((record) =>
+    normalizeCsvName(getCsvField(record, ['model'])) === normalizeCsvName(preferredModelName)
+  );
+  const modelRows = preferredRows.length ? preferredRows : matchingRows;
+  const finalReviewRows = modelRows.filter((record) =>
+    normalizeCsvName(getCsvField(record, ['split'])) === 'finalreview'
+  );
+  const rows = finalReviewRows.length ? finalReviewRows : modelRows;
+  if (!rows.length) return null;
+
+  const horizon = (record) => normalizeHorizon(
+    getCsvField(record, ['horizon', 'h', 'forecast_horizon', 'horizon_weeks', 'week_ahead'])
+  );
+  return rows.find((record) => horizon(record) === activeHorizon) ||
+    rows.find((record) => horizon(record) === 1) ||
+    rows.find((record) => horizon(record) === 4) ||
+    rows.find((record) => horizon(record) === null) ||
+    rows[0];
+}
+
+function formatSensitivityMetric(record, metric) {
+  const value = getSensitivityMetric(record, metric);
+  if (value !== null) return formatRate(value);
+  const truePositives = getSensitivityCount(record, 'true_positives');
+  const falsePositives = getSensitivityCount(record, 'false_positives');
+  return truePositives === 0 && falsePositives === 0 ? 'N/A (0 alerts)' : '—';
+}
+
 function numericCsvValue(value) {
-  const parsed = Number(value);
+  if (value === undefined || value === null) return null;
+  const source = String(value).trim();
+  if (!source || source.toLowerCase() === 'na') return null;
+  const parsed = Number(source.replace(/,/g, ''));
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatSensitivityCount(record, count) {
+  const value = getSensitivityCount(record, count);
+  return value === null ? '—' : value.toLocaleString();
 }
 
 function readConfidenceBound(record, side) {
@@ -228,6 +323,26 @@ function parsePipelineCsv(fileName, text, origin) {
   };
 }
 
+async function fetchBundledPipelineFiles() {
+  const results = await Promise.all(PIPELINE_CSV_FILES.map(async (file) => {
+    try {
+      const response = await fetch(`/data/${file.filename}`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+      return parsePipelineCsv(file.filename, await response.text(), 'bundled');
+    } catch (error) {
+      return {
+        key: file.key,
+        error: `${file.filename}: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+  }));
+  return {
+    files: results.filter((result) => result && !result.error),
+    errors: results.filter((result) => result?.error).map((result) => result.error)
+  };
+}
+
 function PipelineTable({ title, rows, columns }) {
   return (
     <div className="space-y-2">
@@ -273,8 +388,13 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
   const [showDisclosureModal, setShowDisclosureModal] = useState(false);
   const [pipelineData, setPipelineData] = useState({});
   const [pipelineError, setPipelineError] = useState('');
+  const [hidePipelineBadges, setHidePipelineBadges] = useState(false);
+  const [removedPipelineKeys, setRemovedPipelineKeys] = useState([]);
+  const [isReloadingBundled, setIsReloadingBundled] = useState(false);
+  const [showRawCsvTables, setShowRawCsvTables] = useState(false);
   const [rModel, setRModel] = useState('SARIMAX');
   const [spikeThreshold, setSpikeThreshold] = useState(0.1);
+  const removedPipelineKeysRef = React.useRef(new Set());
 
   // Multivariate Exogenous Parameter Controls
   const [dieselPricePhp, setDieselPricePhp] = useState(65.50); // DOE baseline
@@ -285,28 +405,15 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
   React.useEffect(() => {
     let active = true;
     const loadBundledFiles = async () => {
-      const results = await Promise.all(PIPELINE_CSV_FILES.map(async (file) => {
-        try {
-          const response = await fetch(`/data/${file.filename}`);
-          if (response.status === 404) return null;
-          if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
-          return parsePipelineCsv(file.filename, await response.text(), 'bundled');
-        } catch (error) {
-          return {
-            key: file.key,
-            error: `${file.filename}: ${error instanceof Error ? error.message : String(error)}`
-          };
-        }
-      }));
+      const { files, errors } = await fetchBundledPipelineFiles();
 
       if (!active) return;
-      setPipelineData((previous) => results.reduce((loaded, result) => {
-        if (result && !result.error && loaded[result.key]?.origin !== 'upload') {
-          loaded[result.key] = result;
+      setPipelineData((previous) => files.reduce((loaded, file) => {
+        if (!removedPipelineKeysRef.current.has(file.key) && loaded[file.key]?.origin !== 'upload') {
+          loaded[file.key] = file;
         }
         return loaded;
       }, { ...previous }));
-      const errors = results.filter((result) => result?.error).map((result) => result.error);
       if (errors.length) setPipelineError(errors.join(' '));
     };
 
@@ -466,12 +573,16 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     record.week_start > rawSeries[rawSeries.length - 1].date &&
     numericCsvValue(record.predicted_php_kg) !== null
   );
-  const selectedSensitivityRecord = (pipelineData.sensitivity?.records || []).find((record) =>
-    record.commodity === rCommodityCode &&
-    record.model === selectedRModelName &&
-    record.split === 'Final Review' &&
-    Number(record.threshold) === spikeThreshold
-  );
+  const sensitivityRecords = pipelineData.sensitivity?.records || [];
+  const findSelectedSensitivityRecord = (threshold) => findSensitivityRecord(sensitivityRecords, {
+    commodityCode: rCommodityCode,
+    commodityName: commodity.name,
+    modelFamily: rModel,
+    preferredModelName: selectedRModelName,
+    threshold,
+    activeHorizon: horizon
+  });
+  const selectedSensitivityRecord = findSelectedSensitivityRecord(spikeThreshold);
   const accuracyBenchmarkData = ['SARIMAX', 'Prophet', 'Naive'].map((family) => {
     const records = pipelineData.accuracy?.records || [];
     const modelName = findRModelName(records, rCommodityCode, family);
@@ -488,21 +599,16 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     };
   });
   const spikeSensitivityChartData = [0.05, 0.1, 0.15].map((threshold) => {
-    const record = (pipelineData.sensitivity?.records || []).find((item) =>
-      item.commodity === rCommodityCode &&
-      item.model === selectedRModelName &&
-      item.split === 'Final Review' &&
-      Number(item.threshold) === threshold
-    );
+    const record = findSelectedSensitivityRecord(threshold);
     const toRate = (value) => {
       const parsed = numericCsvValue(value);
       return parsed === null ? null : parsed > 1 ? parsed / 100 : parsed;
     };
     return {
       threshold: formatThreshold(threshold),
-      Precision: toRate(record?.precision),
-      Recall: toRate(record?.recall),
-      'F1-Score': toRate(record?.F1)
+      Precision: toRate(getSensitivityMetric(record, 'precision')),
+      Recall: toRate(getSensitivityMetric(record, 'recall')),
+      'F1-Score': toRate(getSensitivityMetric(record, 'f1'))
     };
   });
   const selectedDiagnosticRecords = (pipelineData.diagnostics?.records || []).filter((record) =>
@@ -579,6 +685,8 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     }
 
     if (parsedFiles.length) {
+      parsedFiles.forEach((file) => removedPipelineKeysRef.current.delete(file.key));
+      setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
       setPipelineData((previous) => parsedFiles.reduce((loaded, file) => {
         loaded[file.key] = file;
         return loaded;
@@ -587,6 +695,41 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     setPipelineError(errors.join(' '));
     input.value = '';
   };
+
+  const removePipelineFile = (key) => {
+    removedPipelineKeysRef.current.add(key);
+    setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
+    if (loadedPipelineFiles.length === 1) setHidePipelineBadges(false);
+    setPipelineData((previous) => {
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const clearAllPipelineFiles = () => {
+    PIPELINE_CSV_FILES.forEach((file) => removedPipelineKeysRef.current.add(file.key));
+    setRemovedPipelineKeys([...removedPipelineKeysRef.current]);
+    setHidePipelineBadges(false);
+    setPipelineData({});
+  };
+
+  const reloadBundledPipelineFiles = async () => {
+    setIsReloadingBundled(true);
+    try {
+      const { files, errors } = await fetchBundledPipelineFiles();
+      removedPipelineKeysRef.current.clear();
+      setRemovedPipelineKeys([]);
+      setPipelineData(Object.fromEntries(files.map((file) => [file.key, file])));
+      setPipelineError(errors.join(' '));
+    } catch (error) {
+      setPipelineError(`Unable to reload bundled R CSVs: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setIsReloadingBundled(false);
+    }
+  };
+
+  const loadedPipelineFiles = Object.values(pipelineData);
 
   const disclosureNote = generateIAS41DisclosureNote({
     commodityName: commodity.name,
@@ -1167,29 +1310,80 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                   Bundled R outputs are marked provisional proxy analyses; the 95% chart band uses R RMSE when interval bounds are not exported.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
-                <FileText className="w-4 h-4" />
-                Load R Pipeline CSV
-                <input
-                  type="file"
-                  accept=".csv"
-                  multiple
-                  onChange={handlePipelineFiles}
-                  className="sr-only"
-                  aria-label="Load R Pipeline CSV"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
+                  <FileText className="w-4 h-4" />
+                  Load R Pipeline CSV
+                  <input
+                    type="file"
+                    accept=".csv"
+                    multiple
+                    onChange={handlePipelineFiles}
+                    className="sr-only"
+                    aria-label="Load R Pipeline CSV"
+                  />
+                </label>
+                {loadedPipelineFiles.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setHidePipelineBadges((hidden) => !hidden)}
+                      aria-expanded={!hidePipelineBadges}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white"
+                    >
+                      {hidePipelineBadges ? `Show Files (${loadedPipelineFiles.length})` : 'Hide Files'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearAllPipelineFiles}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Clear All
+                    </button>
+                  </>
+                )}
+                {removedPipelineKeys.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={reloadBundledPipelineFiles}
+                    disabled={isReloadingBundled}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isReloadingBundled ? 'animate-spin' : ''}`} />
+                    {isReloadingBundled ? 'Reloading…' : 'Reset / Reload Bundled'}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2" aria-live="polite">
-              {Object.values(pipelineData).map((file) => (
-                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono text-emerald-300">
+              {!hidePipelineBadges && loadedPipelineFiles.map((file) => (
+                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
                   {file.filename} · {file.rowCount} rows
+                  <button
+                    type="button"
+                    onClick={() => removePipelineFile(file.key)}
+                    aria-label={`Remove ${file.filename}`}
+                    title={`Remove ${file.filename}`}
+                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-emerald-300/70 transition hover:bg-rose-500/20 hover:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-400"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 </span>
               ))}
-              {Object.keys(pipelineData).length === 0 && (
-                <span className="text-[11px] text-slate-500">Bundled R CSVs load automatically when available.</span>
+              {hidePipelineBadges && loadedPipelineFiles.length > 0 && (
+                <span className="text-[11px] text-slate-500">
+                  {loadedPipelineFiles.length} CSV badges hidden; loaded analytics remain available.
+                </span>
+              )}
+              {!hidePipelineBadges && loadedPipelineFiles.length === 0 && (
+                <span className="text-[11px] text-slate-500">
+                  {removedPipelineKeys.length > 0
+                    ? 'CSV datasets cleared. Reload bundled files to restore defaults.'
+                    : 'Bundled R CSVs load automatically when available.'}
+                </span>
               )}
             </div>
 
@@ -1209,18 +1403,29 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: 'Precision', value: selectedSensitivityRecord?.precision, color: 'text-cyan-300' },
-                    { label: 'Recall', value: selectedSensitivityRecord?.recall, color: 'text-amber-300' },
-                    { label: 'F1-Score', value: selectedSensitivityRecord?.F1, color: 'text-emerald-300' }
+                    { label: 'Precision', metric: 'precision', color: 'text-cyan-300' },
+                    { label: 'Recall', metric: 'recall', color: 'text-amber-300' },
+                    { label: 'F1-Score', metric: 'f1', color: 'text-emerald-300' }
                   ].map((metric) => (
                     <div key={metric.label} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
                       <div className="text-[10px] text-slate-400">{metric.label}</div>
-                      <div className={`mt-1 text-lg font-bold font-mono ${metric.color}`}>
-                        {formatRate(metric.value)}
+                      <div className={`mt-1 font-bold font-mono ${formatSensitivityMetric(selectedSensitivityRecord, metric.metric).startsWith('N/A') ? 'text-[11px] leading-4' : 'text-lg'} ${metric.color}`}>
+                        {formatSensitivityMetric(selectedSensitivityRecord, metric.metric)}
                       </div>
                     </div>
                   ))}
                 </div>
+                {selectedSensitivityRecord && (
+                  <p className="text-[10px] font-mono text-slate-500">
+                    TP {formatSensitivityCount(selectedSensitivityRecord, 'true_positives')} ·
+                    {' '}FP {formatSensitivityCount(selectedSensitivityRecord, 'false_positives')} ·
+                    {' '}FN {formatSensitivityCount(selectedSensitivityRecord, 'false_negatives')}
+                    {getSensitivityCount(selectedSensitivityRecord, 'true_positives') === 0 &&
+                      getSensitivityCount(selectedSensitivityRecord, 'false_positives') === 0
+                      ? ' · 0 alerts'
+                      : ''}
+                  </p>
+                )}
                 {!selectedSensitivityRecord && (
                   <p className="text-[10px] text-slate-500">
                     No matching sensitivity row for this commodity, model, and threshold.
@@ -1282,36 +1487,50 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               </div>
             </div>
 
-            <div className="space-y-5">
-              {pipelineData.forecasts && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.forecasts.title}
-                  rows={pipelineData.forecasts.records}
-                  columns={PIPELINE_TABLES.forecasts.columns}
-                />
-              )}
-              {pipelineData.accuracy && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.accuracy.title}
-                  rows={pipelineData.accuracy.accuracyRows}
-                  columns={PIPELINE_TABLES.accuracy.columns}
-                />
-              )}
-              {pipelineData.sensitivity && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.sensitivity.title}
-                  rows={pipelineData.sensitivity.records}
-                  columns={PIPELINE_TABLES.sensitivity.columns}
-                />
-              )}
-              {pipelineData.diagnostics && (
-                <PipelineTable
-                  title={PIPELINE_TABLES.diagnostics.title}
-                  rows={pipelineData.diagnostics.records}
-                  columns={PIPELINE_TABLES.diagnostics.columns}
-                />
-              )}
-            </div>
+            {Object.keys(PIPELINE_TABLES).some((key) => pipelineData[key]) && (
+              <div className="space-y-3 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowRawCsvTables((shown) => !shown)}
+                  aria-expanded={showRawCsvTables}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] font-semibold text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
+                >
+                  {showRawCsvTables ? 'Hide Raw CSV Tables' : 'Show Raw CSV Tables'}
+                </button>
+                {showRawCsvTables && (
+                  <div className="space-y-5">
+                    {pipelineData.forecasts && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.forecasts.title}
+                        rows={pipelineData.forecasts.records}
+                        columns={PIPELINE_TABLES.forecasts.columns}
+                      />
+                    )}
+                    {pipelineData.accuracy && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.accuracy.title}
+                        rows={pipelineData.accuracy.accuracyRows}
+                        columns={PIPELINE_TABLES.accuracy.columns}
+                      />
+                    )}
+                    {pipelineData.sensitivity && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.sensitivity.title}
+                        rows={pipelineData.sensitivity.records}
+                        columns={PIPELINE_TABLES.sensitivity.columns}
+                      />
+                    )}
+                    {pipelineData.diagnostics && (
+                      <PipelineTable
+                        title={PIPELINE_TABLES.diagnostics.title}
+                        rows={pipelineData.diagnostics.records}
+                        columns={PIPELINE_TABLES.diagnostics.columns}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </div>
 
