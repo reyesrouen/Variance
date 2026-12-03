@@ -24,6 +24,33 @@ import {
 } from 'lucide-react';
 import { COMMODITIES_METADATA } from '../data/commoditiesData';
 import { calculateFVLCTS } from '../utils/ias41Valuation';
+import { parseCsv } from '../utils/csvParser';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  CartesianGrid,
+  Legend,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+
+const R_STRESS_COMMODITY_CODES = {
+  onions_red: 'red_onions',
+  rice_regular: 'regular_milled_rice',
+  tomatoes: 'tomatoes'
+};
+
+function percentile(values, fraction) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((first, second) => first - second);
+  const position = (sorted.length - 1) * fraction;
+  const lowerIndex = Math.floor(position);
+  const upperIndex = Math.ceil(position);
+  const weight = position - lowerIndex;
+  return sorted[lowerIndex] * (1 - weight) + sorted[upperIndex] * weight;
+}
 
 const ICON_MAP = {
   Sparkles: Sparkles,
@@ -54,6 +81,59 @@ export default function DashboardView({
   const avgPrice = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.currentPrice, 0) / COMMODITIES_METADATA.length).toFixed(1);
   const avgFvlcts = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.fvlctsPerKg, 0) / COMMODITIES_METADATA.length).toFixed(1);
   const avgVolatility = (COMMODITIES_METADATA.reduce((acc, c) => acc + c.volatilityIndex, 0) / COMMODITIES_METADATA.length).toFixed(1);
+  const [rStressValuations, setRStressValuations] = React.useState(null);
+  const [rStressError, setRStressError] = React.useState('');
+
+  React.useEffect(() => {
+    let active = true;
+    const loadStressValuations = async () => {
+      try {
+        const response = await fetch('/data/pampanga_forecasts.csv');
+        if (response.status === 404) {
+          if (active) setRStressValuations({});
+          return;
+        }
+        if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+
+        const { records } = parseCsv(await response.text());
+        const valuations = {};
+        Object.entries(R_STRESS_COMMODITY_CODES).forEach(([commodityId, code]) => {
+          const forecastRows = records.filter((record) =>
+            record.commodity === code &&
+            record.split === 'Final Review' &&
+            record.is_observed === 'FALSE' &&
+            Number.isFinite(Number(record.ias41_fvlcts_php_kg))
+          );
+          const values = forecastRows.map((record) => Number(record.ias41_fvlcts_php_kg));
+          if (values.length) {
+            valuations[commodityId] = {
+              lowerBound: percentile(values, 0.05),
+              forecastCount: values.length,
+              nrvRisk: forecastRows.some((record) => record.ias2_lcnrv_impairment_risk === 'TRUE')
+            };
+          }
+        });
+
+        if (active) setRStressValuations(valuations);
+      } catch (error) {
+        if (active) {
+          setRStressError(`R stress valuation unavailable: ${error instanceof Error ? error.message : String(error)}`);
+          setRStressValuations({});
+        }
+      }
+    };
+
+    loadStressValuations();
+    return () => { active = false; };
+  }, []);
+
+  const stressChartData = COMMODITIES_METADATA
+    .filter((commodity) => rStressValuations?.[commodity.id])
+    .map((commodity) => ({
+      commodity: commodity.name,
+      currentCarryingValue: commodity.fvlctsPerKg,
+      empiricalP05: rStressValuations[commodity.id].lowerBound
+    }));
 
   return (
     <div className="space-y-6">
@@ -181,6 +261,58 @@ export default function DashboardView({
         </div>
       </div>
 
+      <section className="rounded-2xl border border-rose-500/25 bg-slate-900/80 p-5 shadow-lg shadow-rose-950/10" aria-label="Pampanga IAS 41 and IAS 2 stress valuation comparison">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-100">Pampanga Portfolio — Worst-Case Stress Valuation</h2>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Current carrying value vs. empirical P05 R forecast · PHP/kg · IAS 41 / IAS 2
+            </p>
+          </div>
+          <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-semibold text-rose-300">
+            Lower-tail exposure
+          </span>
+        </div>
+        <div className="h-64">
+          {stressChartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stressChartData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }} barGap={6}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis dataKey="commodity" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                <YAxis
+                  tick={{ fill: '#94a3b8', fontSize: 9 }}
+                  tickFormatter={(value) => `₱${Number(value).toFixed(0)}`}
+                />
+                <Tooltip
+                  contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                  formatter={(value, name) => [`PHP ${Number(value).toFixed(2)}/kg`, name]}
+                />
+                <Legend wrapperStyle={{ fontSize: 10 }} />
+                <Bar
+                  dataKey="currentCarryingValue"
+                  name="Current carrying value"
+                  fill="#22d3ee"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="empiricalP05"
+                  name="Empirical P05 stress"
+                  fill="#fb7185"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              {rStressValuations === null ? 'Loading R forecast stress values…' : 'No Pampanga R stress values are available.'}
+            </div>
+          )}
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">
+          P05 is the empirical 5th percentile of final-review, unobserved R FVLCTS forecasts; the bundled analysis is provisional.
+        </p>
+      </section>
+
       {/* Main Content: Commodity Valuation Portfolio & Provenance Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Commodity Market & Fair Value Cards */}
@@ -189,6 +321,7 @@ export default function DashboardView({
             <div>
               <h2 className="text-base font-semibold text-slate-100">Agricultural Asset Portfolio (IAS 41)</h2>
               <p className="text-xs text-slate-400">Gross active spot rates vs. Net Fair Value Less Costs to Sell (FVLCTS)</p>
+              {rStressError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{rStressError}</p>}
             </div>
             <button
               onClick={() => onNavigate('forecasting')}
@@ -252,6 +385,35 @@ export default function DashboardView({
                         -₱{com.estimatedCostsToSellPerKg.toFixed(2)} costs
                       </div>
                     </div>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-950/20 p-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-medium text-amber-200">
+                        95% Lower-Bound Stress Valuation (IAS 41 / IAS 2)
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-amber-100">
+                        {rStressValuations === null
+                          ? 'Loading R forecast…'
+                          : rStressValuations[com.id]
+                            ? `PHP ${rStressValuations[com.id].lowerBound.toFixed(2)}/kg`
+                            : 'R stress data unavailable'}
+                      </div>
+                      <div className="text-[9px] text-slate-500">
+                        {rStressValuations?.[com.id]
+                          ? `Provisional R forecast empirical P05 · ${rStressValuations[com.id].forecastCount} rows`
+                          : 'Empirical 5th percentile of final-review R FVLCTS forecasts'}
+                      </div>
+                    </div>
+                    {rStressValuations?.[com.id] && (
+                      <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-semibold ${
+                        rStressValuations[com.id].nrvRisk
+                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      }`}>
+                        {rStressValuations[com.id].nrvRisk ? 'IAS 2 NRV risk' : 'No IAS 2 flag'}
+                      </span>
+                    )}
                   </div>
 
                   <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
