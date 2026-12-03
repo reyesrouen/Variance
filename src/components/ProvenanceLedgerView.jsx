@@ -26,8 +26,10 @@ import BatchDetailModal from './BatchDetailModal';
 export default function ProvenanceLedgerView({ 
   batches, 
   onTamperToggle, 
+  onColdChainToggle,
   circuitBreakerStatus, 
-  tamperedInfo 
+  tamperedInfo,
+  defenseTourStep
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -152,12 +154,16 @@ export default function ProvenanceLedgerView({
       {/* Batch Cards Grid */}
       <div className="grid grid-cols-1 gap-5">
         {filteredBatches.map((batch) => {
+          const canSimulateColdBreach = batch.ias41Classification === 'INVENTORY_IAS2' &&
+            (batch.commodity.toLowerCase().includes('onion') || batch.commodity.toLowerCase().includes('tomato'));
           return (
             <div
               key={batch.id}
               className={`bg-slate-900/60 border rounded-2xl p-5 backdrop-blur-sm transition-all duration-200 space-y-4 shadow-sm ${
                 batch.tampered
                   ? 'border-red-500/50 bg-red-950/15'
+                  : batch.coldChainBreach
+                  ? 'border-amber-500/50 bg-amber-950/10'
                   : 'border-slate-800/80 hover:border-slate-700/80'
               }`}
             >
@@ -177,13 +183,15 @@ export default function ProvenanceLedgerView({
                       <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
                         batch.tampered
                           ? 'bg-red-500/15 text-red-400 border-red-500/40 font-bold'
+                          : batch.coldChainBreach
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold'
                           : batch.status === 'verified'
                           ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                           : batch.status === 'in_transit'
                           ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30'
                           : 'bg-slate-800 text-slate-300 border-slate-700'
                       }`}>
-                        {batch.tampered ? 'UPDATE BLOCKED' : batch.status.toUpperCase()}
+                        {batch.tampered ? 'UPDATE BLOCKED' : batch.coldChainBreach ? 'IAS 2 IMPAIRED' : batch.status.toUpperCase()}
                       </span>
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
                         {batch.ias41Classification}
@@ -196,7 +204,7 @@ export default function ProvenanceLedgerView({
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2 self-end md:self-auto">
+                <div className="flex flex-wrap items-center gap-2 self-end md:self-auto">
                   <button
                     onClick={() => setSelectedBatch(batch)}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-slate-950 border border-slate-700/80 text-slate-200 hover:border-slate-600 transition cursor-pointer"
@@ -207,7 +215,7 @@ export default function ProvenanceLedgerView({
 
                   <button
                     onClick={() => onTamperToggle(batch.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition cursor-pointer ${defenseTourStep === 3 ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''} ${
                       batch.tampered
                         ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                         : 'bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30'
@@ -225,11 +233,25 @@ export default function ProvenanceLedgerView({
                       </>
                     )}
                   </button>
+                  {canSimulateColdBreach && (
+                    <button
+                      onClick={() => onColdChainToggle(batch.id)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition cursor-pointer ${
+                        batch.coldChainBreach
+                          ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 border border-amber-500/30'
+                      }`}
+                      aria-pressed={Boolean(batch.coldChainBreach)}
+                    >
+                      <Thermometer className="w-3.5 h-3.5" />
+                      {batch.coldChainBreach ? 'Restore Cold Chain' : 'Simulate Cold-Chain Breach (7.2°C)'}
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Batch Metadata Row with IAS 41 FVLCTS metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs ${defenseTourStep === 2 ? 'rounded-xl ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''}`}>
                 <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
                   <span className="text-[11px] text-slate-400 block">Origin Farm:</span>
                   <span className="font-semibold text-slate-200 truncate block mt-0.5">{batch.origin.split(',')[0]}</span>
@@ -241,11 +263,11 @@ export default function ProvenanceLedgerView({
                   <span className="text-[10px] text-slate-500">QC / Pampanga Route</span>
                 </div>
                 <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
-                  <span className="text-[11px] text-slate-400 block">IAS 41 Net Carrying Value:</span>
+                  <span className="text-[11px] text-slate-400 block">{batch.coldChainBreach ? 'IAS 2 Carrying Value (post-write-down):' : 'IAS 41 Net Carrying Value:'}</span>
                   <span className="font-mono font-bold text-emerald-400 block mt-0.5">
                     PHP {batch.totalCarryingValuePhp?.toLocaleString()}
                   </span>
-                  <span className="text-[10px] text-slate-500">@ ₱{batch.fvlctsPerKg}/kg FVLCTS</span>
+                  <span className="text-[10px] text-slate-500">@ ₱{batch.fvlctsPerKg}/kg {batch.coldChainBreach ? 'harvest FVLCTS' : 'FVLCTS'}</span>
                 </div>
                 <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
                   <span className="text-[11px] text-slate-400 block">Gross Spot & Tonnage:</span>
@@ -255,6 +277,27 @@ export default function ProvenanceLedgerView({
                   <span className="text-[10px] text-slate-500 font-mono">Gross: PHP {batch.totalGrossValuePhp?.toLocaleString()}</span>
                 </div>
               </div>
+
+              {canSimulateColdBreach && (
+                <div className={`rounded-xl border p-3 text-xs ${batch.coldChainBreach ? 'bg-amber-950/30 border-amber-500/40' : 'bg-slate-950/40 border-slate-800/70'} ${defenseTourStep === 2 ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''}`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-200">Harvest-to-inventory accounting split</div>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        IAS 41 harvest FVLCTS: ₱{batch.harvestFvlctsPerKg ?? batch.fvlctsPerKg}/kg becomes IAS 2 deemed cost; inventory is subsequently carried at the lower of cost and NRV.
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-1">The live breach scenario estimates NRV using the simulator’s 35% distress discount; the discount is a demo assumption, not an IAS 2-prescribed rate.</div>
+                    </div>
+                    {batch.coldChainBreach && batch.ias2Impairment && (
+                      <div className="sm:text-right font-mono space-y-0.5">
+                        <div className="text-amber-200">7.2°C breach · NRV ₱{batch.ias2Impairment.estimatedNRVPerKg.toFixed(2)}/kg</div>
+                        <div className="text-red-300">IAS 2 write-down: ₱{batch.ias2Impairment.totalWriteDownPhp.toLocaleString()} total</div>
+                        <div className="text-slate-400">Final carrying: ₱{batch.ias2Impairment.finalCarryingAmountPerKg.toFixed(2)}/kg</div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Step-by-Step Chain of Custody Timeline */}
               <div className="pt-2">

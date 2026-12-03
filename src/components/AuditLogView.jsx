@@ -10,15 +10,42 @@ import {
   Check, 
   AlertTriangle,
   FileCode,
-  Terminal
+  Terminal,
+  Database,
+  X
 } from 'lucide-react';
 import { sha256Sync, generateEcdsaSignature } from '../utils/cryptoSimulator';
 
-export default function AuditLogView({ circuitBreakerStatus }) {
+export default function AuditLogView({ circuitBreakerStatus, defenseTourStep }) {
   const [testPayload, setTestPayload] = useState('date,price_php_kg,diesel_index,typhoon_impact_index\n2026-01-04,180.0,100.0,0');
   const [copiedField, setCopiedField] = useState(null);
   const [auditRunning, setAuditRunning] = useState(false);
   const [auditCompleted, setAuditCompleted] = useState(true);
+  const [registryOpen, setRegistryOpen] = useState(false);
+
+  const dataSources = [
+    {
+      name: 'PSA retail prices',
+      agency: 'Philippine Statistics Authority',
+      coverage: 'Retail commodity prices used for the Pampanga weekly price series (PHP/kg).',
+      cadence: 'Weekly observations aligned to the study period.',
+      samplePayload: 'PSA|Pampanga retail commodity prices|PHP/kg|weekly'
+    },
+    {
+      name: 'DOE Region III fuel reports',
+      agency: 'Department of Energy — Oil Industry Management Bureau',
+      coverage: 'Pampanga pump prices for RON 91 gasoline and diesel as transport-cost regressors (PHP/L).',
+      cadence: 'Regional pump-price reports aligned to the 7-day lag.',
+      samplePayload: 'DOE|Region III Pampanga|RON 91 gasoline|diesel|PHP/L'
+    },
+    {
+      name: 'PAGASA 30-year normals',
+      agency: 'Philippine Atmospheric, Geophysical and Astronomical Services Administration',
+      coverage: 'Station climatological normals and rainfall context for Pampanga / Clark.',
+      cadence: '30-year climate normals with weekly anomaly features.',
+      samplePayload: 'PAGASA|Pampanga Clark station|30-year normals|rainfall'
+    }
+  ];
 
   // Compute live hash and signature
   const liveHash = sha256Sync(testPayload);
@@ -98,14 +125,23 @@ export default function AuditLogView({ circuitBreakerStatus }) {
           </p>
         </div>
 
-        <button
-          onClick={triggerAuditRun}
-          disabled={auditRunning}
-          className="flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer self-start sm:self-auto disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${auditRunning ? 'animate-spin' : ''}`} />
-          <span>{auditRunning ? 'Verifying Manifests...' : 'Re-Run Master Pipeline Audit'}</span>
-        </button>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => setRegistryOpen(true)}
+            className="flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 transition cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5" />
+            Data Provenance Registry
+          </button>
+          <button
+            onClick={triggerAuditRun}
+            disabled={auditRunning}
+            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${auditRunning ? 'animate-spin' : ''}`} />
+            <span>{auditRunning ? 'Verifying Manifests...' : 'Re-Run Master Pipeline Audit'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Audit Certificate Badge */}
@@ -131,7 +167,7 @@ export default function AuditLogView({ circuitBreakerStatus }) {
       )}
 
       {/* Manifest Verification Table */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-4">
+      <div className={`bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-4 ${defenseTourStep === 4 ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''}`}>
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
             <FileCode className="w-4 h-4 text-emerald-400" />
@@ -139,6 +175,46 @@ export default function AuditLogView({ circuitBreakerStatus }) {
           </h3>
           <span className="text-xs font-mono text-slate-400">Curve: NIST P-256 / SHA-256</span>
         </div>
+
+        {registryOpen && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm" role="presentation" onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setRegistryOpen(false);
+          }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="registry-title" className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+              <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-800 bg-slate-900/95 p-5 backdrop-blur">
+                <div>
+                  <h2 id="registry-title" className="text-base font-bold text-slate-100 flex items-center gap-2">
+                    <Database className="w-4 h-4 text-cyan-400" />
+                    Data Provenance Registry
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">Source metadata and reproducible SHA-256 sample digests.</p>
+                </div>
+                <button onClick={() => setRegistryOpen(false)} aria-label="Close data provenance registry" className="p-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </header>
+              <div className="p-5 space-y-3">
+                {dataSources.map((source) => (
+                  <article key={source.name} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-100">{source.name}</h3>
+                      <span className="text-[10px] font-mono text-cyan-300">{source.agency}</span>
+                    </div>
+                    <p className="text-xs text-slate-300">{source.coverage}</p>
+                    <p className="text-[11px] text-slate-500">{source.cadence}</p>
+                    <div className="pt-2 border-t border-slate-800">
+                      <span className="text-[10px] text-slate-500 block mb-1">Sample SHA-256 of source reference metadata</span>
+                      <code className="text-[11px] font-mono text-emerald-300 break-all">{sha256Sync(source.samplePayload)}</code>
+                    </div>
+                  </article>
+                ))}
+                <p className="text-[11px] leading-relaxed text-amber-200/80 bg-amber-950/20 border border-amber-500/20 rounded-lg p-3">
+                  These are demonstration digests of the source-reference strings shown above, not checksums published by PSA, DOE, or PAGASA and not substitutes for validating the original downloaded files against the R audit manifest.
+                </p>
+              </div>
+            </section>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs font-mono">

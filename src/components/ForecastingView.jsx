@@ -35,9 +35,7 @@ import {
 } from 'lucide-react';
 import {
   COMMODITIES_METADATA,
-  HISTORICAL_SERIES,
-  MODEL_ACCURACY_METRICS,
-  PRICE_SPIKE_SENSITIVITY
+  HISTORICAL_SERIES
 } from '../data/commoditiesData';
 import {
   WEATHER_STATIONS,
@@ -54,19 +52,200 @@ import {
   computeBiologicalGainLoss,
   generateIAS41DisclosureNote
 } from '../utils/ias41Valuation';
+import { parseAccuracyRecords, parseCsv } from '../utils/csvParser';
 
-export default function ForecastingView({ selectedCommodityId, onSelectCommodity }) {
+const PIPELINE_CSV_FILES = [
+  { key: 'forecasts', filename: 'pampanga_forecasts.csv' },
+  { key: 'accuracy', filename: 'model_accuracy_metrics.csv' },
+  { key: 'sensitivity', filename: 'price_spike_sensitivity.csv' },
+  { key: 'diagnostics', filename: 'model_diagnostics.csv' }
+];
+
+const PIPELINE_TABLES = {
+  forecasts: {
+    title: 'R Forecasts',
+    columns: [
+      { key: 'week_start', label: 'Week' },
+      { key: 'commodity', label: 'Commodity' },
+      { key: 'model', label: 'Model' },
+      { key: 'split', label: 'Split' },
+      { key: 'actual_php_kg', label: 'Actual (PHP/kg)', format: formatPrice },
+      { key: 'predicted_php_kg', label: 'Forecast (PHP/kg)', format: formatPrice },
+      { key: 'ias41_fvlcts_php_kg', label: 'FVLCTS (PHP/kg)', format: formatPrice }
+    ]
+  },
+  accuracy: {
+    title: 'Accuracy Metrics',
+    columns: [
+      { key: 'commodity', label: 'Commodity' },
+      { key: 'model', label: 'Model' },
+      { key: 'split', label: 'Evaluation' },
+      { key: 'observations', label: 'Rows' },
+      { key: 'mae', label: 'MAE', format: formatMetric },
+      { key: 'rmse', label: 'RMSE', format: formatMetric },
+      { key: 'mape', label: 'MAPE', format: formatMetric },
+      { key: 'mase', label: 'MASE', format: formatMetric }
+    ]
+  },
+  sensitivity: {
+    title: 'Price Spike Sensitivity',
+    columns: [
+      { key: 'commodity', label: 'Commodity' },
+      { key: 'model', label: 'Model' },
+      { key: 'threshold', label: 'Threshold', format: formatThreshold },
+      { key: 'observations', label: 'Rows' },
+      { key: 'true_positives', label: 'True +' },
+      { key: 'false_positives', label: 'False +' },
+      { key: 'false_negatives', label: 'False −' },
+      { key: 'precision', label: 'Precision', format: formatMetric },
+      { key: 'recall', label: 'Recall', format: formatMetric },
+      { key: 'F1', label: 'F1', format: formatMetric }
+    ]
+  },
+  diagnostics: {
+    title: 'Model Diagnostics',
+    columns: [
+      { key: 'commodity', label: 'Commodity' },
+      { key: 'model', label: 'Model' },
+      { key: 'feature_mode', label: 'Features' },
+      { key: 'ljung_box_stat_lag10', label: 'Ljung–Box (lag 10)', format: formatMetric },
+      { key: 'ljung_box_p_value', label: 'p-value', format: formatMetric },
+      { key: 'white_noise_residuals_p05', label: 'White noise (p < .05)' }
+    ]
+  }
+};
+
+function formatPrice(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toFixed(2) : value;
+}
+
+function formatMetric(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toFixed(3) : value;
+}
+
+function formatThreshold(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? `${(parsed <= 1 ? parsed * 100 : parsed).toFixed(0)}%` : value;
+}
+
+function parsePipelineCsv(fileName, text, origin) {
+  const file = PIPELINE_CSV_FILES.find((item) => item.filename.toLowerCase() === fileName.toLowerCase());
+  if (!file) {
+    throw new Error('Choose pampanga_forecasts.csv, model_accuracy_metrics.csv, price_spike_sensitivity.csv, or model_diagnostics.csv.');
+  }
+
+  const { headers, records } = parseCsv(text);
+  const normalizedHeaders = headers.map((header) => header.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  let accuracyRows;
+
+  if (file.key === 'forecasts' && !normalizedHeaders.includes('predictedphpkg')) {
+    throw new Error('Forecast CSV must include a predicted_php_kg column.');
+  }
+  if (file.key === 'accuracy') {
+    accuracyRows = parseAccuracyRecords(headers, records);
+    if (!accuracyRows.length) {
+      throw new Error('No supported MAE, RMSE, MAPE, or MASE values were found.');
+    }
+  }
+  if (file.key === 'sensitivity' && !normalizedHeaders.includes('threshold')) {
+    throw new Error('Sensitivity CSV must include a threshold column.');
+  }
+
+  return {
+    ...file,
+    filename: fileName,
+    origin,
+    rowCount: records.length,
+    records,
+    accuracyRows
+  };
+}
+
+function PipelineTable({ title, rows, columns }) {
+  return (
+    <div className="space-y-2">
+      <h3 className="text-xs font-semibold text-slate-200">{title}</h3>
+      <div className="max-h-72 overflow-auto rounded-xl border border-slate-800">
+        <table className="w-full min-w-max text-left text-xs font-mono">
+          <thead className="sticky top-0 bg-slate-950 text-slate-400">
+            <tr>
+              {columns.map((column) => (
+                <th key={column.key} className="whitespace-nowrap px-3 py-2">{column.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/60 text-slate-300">
+            {rows.slice(0, 50).map((row, index) => (
+              <tr key={`${title}-${index}`} className="hover:bg-slate-800/30">
+                {columns.map((column) => {
+                  const value = row[column.key];
+                  const displayValue = value === undefined || value === null || value === '' || value === 'NA'
+                    ? '—'
+                    : column.format ? column.format(value) : value;
+                  return <td key={column.key} className="whitespace-nowrap px-3 py-2">{displayValue}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length > 50 && (
+          <p className="border-t border-slate-800 px-3 py-2 text-[10px] text-slate-500">
+            Showing 50 of {rows.length} rows.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ForecastingView({ selectedCommodityId, onSelectCommodity, defenseTourStep }) {
   const [commodityId, setCommodityId] = useState(selectedCommodityId || 'onions_red');
   const [modelType, setModelType] = useState('sarimax');
   const [horizon, setHorizon] = useState(4); // 1 to 12 weeks
   const [valuationMode, setValuationMode] = useState('fvlcts'); // 'fvlcts' | 'gross'
   const [showDisclosureModal, setShowDisclosureModal] = useState(false);
+  const [pipelineData, setPipelineData] = useState({});
+  const [pipelineError, setPipelineError] = useState('');
 
   // Multivariate Exogenous Parameter Controls
   const [dieselPricePhp, setDieselPricePhp] = useState(65.50); // DOE baseline
   const [weatherStationId, setWeatherStationId] = useState('clark');
   const [rainfallAnomalyMm, setRainfallAnomalyMm] = useState(0); // -100 to +250 mm
   const [typhoonSeverity, setTyphoonSeverity] = useState('NORMAL'); // 'NORMAL' | 'WARNING' | 'SEVERE'
+
+  React.useEffect(() => {
+    let active = true;
+    const loadBundledFiles = async () => {
+      const results = await Promise.all(PIPELINE_CSV_FILES.map(async (file) => {
+        try {
+          const response = await fetch(`/data/${file.filename}`);
+          if (response.status === 404) return null;
+          if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
+          return parsePipelineCsv(file.filename, await response.text(), 'bundled');
+        } catch (error) {
+          return {
+            key: file.key,
+            error: `${file.filename}: ${error instanceof Error ? error.message : String(error)}`
+          };
+        }
+      }));
+
+      if (!active) return;
+      setPipelineData((previous) => results.reduce((loaded, result) => {
+        if (result && !result.error && loaded[result.key]?.origin !== 'upload') {
+          loaded[result.key] = result;
+        }
+        return loaded;
+      }, { ...previous }));
+      const errors = results.filter((result) => result?.error).map((result) => result.error);
+      if (errors.length) setPipelineError(errors.join(' '));
+    };
+
+    loadBundledFiles();
+    return () => { active = false; };
+  }, []);
 
   React.useEffect(() => {
     if (selectedCommodityId && selectedCommodityId !== commodityId) {
@@ -196,6 +375,31 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     setRainfallAnomalyMm(0);
     setTyphoonSeverity('NORMAL');
     setHorizon(4);
+  };
+
+  const handlePipelineFiles = async (event) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+
+    const errors = [];
+    const parsedFiles = [];
+    for (const file of files) {
+      try {
+        parsedFiles.push(parsePipelineCsv(file.name, await file.text(), 'upload'));
+      } catch (error) {
+        errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (parsedFiles.length) {
+      setPipelineData((previous) => parsedFiles.reduce((loaded, file) => {
+        loaded[file.key] = file;
+        return loaded;
+      }, { ...previous }));
+    }
+    setPipelineError(errors.join(' '));
+    input.value = '';
   };
 
   const disclosureNote = generateIAS41DisclosureNote({
@@ -566,11 +770,86 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               </table>
             </div>
           </div>
+
+          <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-lg shadow-cyan-950/20" aria-label="R Pipeline Outputs and Model Diagnostics">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-cyan-400" />
+                  R Pipeline Outputs &amp; Model Diagnostics
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  R-computed forecasts, accuracy scores, spike thresholds, and residual diagnostics.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
+                <FileText className="w-4 h-4" />
+                Load R Pipeline CSV
+                <input
+                  type="file"
+                  accept=".csv"
+                  multiple
+                  onChange={handlePipelineFiles}
+                  className="sr-only"
+                  aria-label="Load R Pipeline CSV"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-2" aria-live="polite">
+              {Object.values(pipelineData).map((file) => (
+                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {file.filename} · {file.rowCount} rows
+                </span>
+              ))}
+              {Object.keys(pipelineData).length === 0 && (
+                <span className="text-[11px] text-slate-500">Bundled R CSVs load automatically when available.</span>
+              )}
+            </div>
+
+            {pipelineError && (
+              <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 p-2 text-xs text-red-300">
+                {pipelineError}
+              </p>
+            )}
+
+            <div className="space-y-5">
+              {pipelineData.forecasts && (
+                <PipelineTable
+                  title={PIPELINE_TABLES.forecasts.title}
+                  rows={pipelineData.forecasts.records}
+                  columns={PIPELINE_TABLES.forecasts.columns}
+                />
+              )}
+              {pipelineData.accuracy && (
+                <PipelineTable
+                  title={PIPELINE_TABLES.accuracy.title}
+                  rows={pipelineData.accuracy.accuracyRows}
+                  columns={PIPELINE_TABLES.accuracy.columns}
+                />
+              )}
+              {pipelineData.sensitivity && (
+                <PipelineTable
+                  title={PIPELINE_TABLES.sensitivity.title}
+                  rows={pipelineData.sensitivity.records}
+                  columns={PIPELINE_TABLES.sensitivity.columns}
+                />
+              )}
+              {pipelineData.diagnostics && (
+                <PipelineTable
+                  title={PIPELINE_TABLES.diagnostics.title}
+                  rows={pipelineData.diagnostics.records}
+                  columns={PIPELINE_TABLES.diagnostics.columns}
+                />
+              )}
+            </div>
+          </section>
         </div>
 
         {/* Right 1 Col: Interactive Multivariate Controls Sandbox */}
         <div className="space-y-4">
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-5">
+          <div className={`bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-5 ${defenseTourStep === 1 ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''}`}>
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
               <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-emerald-400" />
@@ -611,7 +890,7 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
               <div className="flex justify-between text-xs">
                 <span className="text-slate-400 flex items-center gap-1">
                   <Fuel className="w-3.5 h-3.5 text-amber-400" />
-                  Pampanga Diesel Rate
+                  DOE Pampanga Diesel Rate (RON 91 Gasoline / Diesel Regressor)
                 </span>
                 <span className="font-mono font-bold text-amber-400">
                   PHP {dieselPricePhp.toFixed(2)}/L
@@ -751,6 +1030,7 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
           </div>
         </div>
       </div>
+
     </div>
   );
 }

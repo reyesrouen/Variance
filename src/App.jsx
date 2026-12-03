@@ -5,7 +5,8 @@ import ForecastingView from './components/ForecastingView';
 import ProvenanceLedgerView from './components/ProvenanceLedgerView';
 import AuditLogView from './components/AuditLogView';
 import { INITIAL_BATCHES } from './data/provenanceBatches';
-import { sha256Sync, verifyBatchIntegrity } from './utils/cryptoSimulator';
+import { verifyBatchIntegrity } from './utils/cryptoSimulator';
+import { testImpairmentAndNRV } from './utils/ias41Valuation';
 import { ShieldCheck, Database, GitCommit, Info } from 'lucide-react';
 
 export default function App() {
@@ -14,6 +15,8 @@ export default function App() {
   const [batches, setBatches] = useState(INITIAL_BATCHES);
   const [circuitBreakerStatus, setCircuitBreakerStatus] = useState('OPERATIONAL'); // 'OPERATIONAL' | 'HALTED' | 'WARNING'
   const [tamperedInfo, setTamperedInfo] = useState(null);
+  const [defenseTourOpen, setDefenseTourOpen] = useState(false);
+  const [defenseTourStep, setDefenseTourStep] = useState(0);
 
   // Toggle Tamper State for a Batch (Directly simulates demo_security_halt.R)
   const handleTamperToggle = (batchId) => {
@@ -54,15 +57,14 @@ export default function App() {
             tampered: true,
             status: 'flagged',
             unitPricePhp: tamperedPrice,
-            currentTemperatureC: 8.5,
+            originalUnitPricePhp: batch.unitPricePhp,
             tamperedField: 'unitPricePhp',
             originalValue: `PHP ${batch.unitPricePhp}/kg`,
             tamperedValue: `PHP ${tamperedPrice}/kg (TAMPERED)`
           };
         } else {
           // Restore Authentic Payload
-          const restoredPrice = batch.commodity.toLowerCase().includes('onion') ? 180.0 : 48.5;
-          const originalTemp = batch.commodity.toLowerCase().includes('onion') ? 1.8 : 24.2;
+          const restoredPrice = batch.originalUnitPricePhp ?? batch.unitPricePhp;
 
           // Clear circuit breaker halt if no other batch is tampered
           setCircuitBreakerStatus('OPERATIONAL');
@@ -73,7 +75,7 @@ export default function App() {
             tampered: false,
             status: 'verified',
             unitPricePhp: restoredPrice,
-            currentTemperatureC: originalTemp,
+            originalUnitPricePhp: null,
             tamperedField: null,
             originalValue: null,
             tamperedValue: null
@@ -83,6 +85,61 @@ export default function App() {
 
       return updated;
     });
+  };
+
+  const handleColdChainToggle = (batchId) => {
+    setBatches((previousBatches) => previousBatches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      if (batch.coldChainBreach) {
+        return {
+          ...batch,
+          coldChainBreach: false,
+          currentTemperatureC: batch.preBreachTemperatureC ?? batch.currentTemperatureC,
+          totalCarryingValuePhp: batch.preBreachCarryingValuePhp ?? batch.totalCarryingValuePhp,
+          preBreachTemperatureC: null,
+          preBreachCarryingValuePhp: null,
+          ias2Impairment: null
+        };
+      }
+
+      const carryingCostPerKg = batch.harvestFvlctsPerKg ?? batch.fvlctsPerKg;
+      const impairment = testImpairmentAndNRV({
+        carryingCostPerKg,
+        currentMarketPricePerKg: batch.originalUnitPricePhp ?? batch.unitPricePhp,
+        coldChainBreach: true,
+        commodityId: batch.commodity.toLowerCase().includes('tomato') ? 'tomatoes' : 'onions_red',
+        quantityKg: batch.quantityKg
+      });
+
+      return {
+        ...batch,
+        coldChainBreach: true,
+        preBreachTemperatureC: batch.currentTemperatureC,
+        preBreachCarryingValuePhp: batch.totalCarryingValuePhp,
+        currentTemperatureC: 7.2,
+        harvestFvlctsPerKg: carryingCostPerKg,
+        totalCarryingValuePhp: impairment.totalCarryingAmountPhp,
+        ias2Impairment: impairment
+      };
+    }));
+  };
+
+  const defenseSteps = [
+    { title: 'Exogenous Forecast Simulator', tab: 'forecasting' },
+    { title: 'IAS 41 vs. IAS 2 Accounting Split', tab: 'provenance' },
+    { title: 'Live Tamper Circuit Breaker', tab: 'provenance' },
+    { title: 'R Audit Manifest Verification', tab: 'audit' }
+  ];
+
+  const goToDefenseStep = (step) => {
+    const boundedStep = Math.max(0, Math.min(defenseSteps.length - 1, step));
+    setDefenseTourStep(boundedStep + 1);
+    setActiveTab(defenseSteps[boundedStep].tab);
+  };
+
+  const closeDefenseTour = () => {
+    setDefenseTourOpen(false);
+    setDefenseTourStep(0);
   };
 
   return (
@@ -109,6 +166,7 @@ export default function App() {
           <ForecastingView
             selectedCommodityId={selectedCommodityId}
             onSelectCommodity={(id) => setSelectedCommodityId(id)}
+            defenseTourStep={defenseTourStep}
           />
         )}
 
@@ -116,15 +174,72 @@ export default function App() {
           <ProvenanceLedgerView
             batches={batches}
             onTamperToggle={handleTamperToggle}
+            onColdChainToggle={handleColdChainToggle}
             circuitBreakerStatus={circuitBreakerStatus}
             tamperedInfo={tamperedInfo}
+            defenseTourStep={defenseTourStep}
           />
         )}
 
         {activeTab === 'audit' && (
-          <AuditLogView circuitBreakerStatus={circuitBreakerStatus} />
+          <AuditLogView circuitBreakerStatus={circuitBreakerStatus} defenseTourStep={defenseTourStep} />
         )}
       </main>
+
+      <div className="fixed bottom-5 right-5 z-40">
+        {defenseTourOpen && (
+          <div className="mb-3 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border border-emerald-500/40 bg-slate-900/95 p-4 shadow-2xl shadow-black/40 backdrop-blur-md">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-emerald-300">Defense Walkthrough</h2>
+                <p className="text-[11px] text-slate-400 mt-1">Step {defenseTourStep || 1} of {defenseSteps.length}: {defenseSteps[(defenseTourStep || 1) - 1].title}</p>
+              </div>
+              <button onClick={closeDefenseTour} aria-label="Close defense walkthrough" className="text-slate-400 hover:text-white">×</button>
+            </div>
+            <ol className="mt-3 space-y-1.5">
+              {defenseSteps.map((step, index) => (
+                <li key={step.title}>
+                  <button
+                    onClick={() => goToDefenseStep(index)}
+                    className={`w-full text-left text-xs rounded-lg px-2.5 py-2 ${defenseTourStep === index + 1 ? 'bg-emerald-500/15 text-emerald-200' : 'text-slate-400 hover:bg-slate-800'}`}
+                  >
+                    {index + 1}. {step.title}
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="flex justify-between mt-3">
+              <button onClick={() => goToDefenseStep((defenseTourStep || 1) - 2)} disabled={(defenseTourStep || 1) <= 1} className="text-xs text-slate-300 disabled:text-slate-600">Previous</button>
+              <button
+                onClick={() => {
+                  if (defenseTourStep >= defenseSteps.length) {
+                    closeDefenseTour();
+                  } else {
+                    goToDefenseStep(defenseTourStep || 0);
+                  }
+                }}
+                className="text-xs font-semibold text-emerald-300 hover:text-emerald-200"
+              >
+                {defenseTourStep >= defenseSteps.length ? 'Finish' : 'Next step'}
+              </button>
+            </div>
+          </div>
+        )}
+        <button
+          onClick={() => {
+            if (!defenseTourOpen) {
+              setDefenseTourOpen(true);
+              goToDefenseStep(0);
+            } else {
+              closeDefenseTour();
+            }
+          }}
+          className="ml-auto flex items-center gap-2 rounded-full border border-emerald-500/40 bg-slate-900/90 px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-lg shadow-black/30 hover:bg-slate-800"
+        >
+          <Info className="w-4 h-4" />
+          Defense Walkthrough
+        </button>
+      </div>
 
       {/* Footer with Capstone Research Disclaimers & Integrity Notes */}
       <footer className="border-t border-slate-900 bg-slate-950/80 py-6 text-xs text-slate-500">
