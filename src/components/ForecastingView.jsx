@@ -61,6 +61,19 @@ const PIPELINE_CSV_FILES = [
   { key: 'diagnostics', filename: 'model_diagnostics.csv' }
 ];
 
+const R_MODEL_OPTIONS = [
+  { value: 'SARIMAX', label: 'SARIMAX' },
+  { value: 'Prophet', label: 'Prophet' },
+  { value: 'ETS', label: 'ETS' },
+  { value: 'Naive', label: 'Naive' }
+];
+
+const R_COMMODITY_CODES = {
+  onions_red: 'red_onions',
+  rice_regular: 'regular_milled_rice',
+  tomatoes: 'tomatoes'
+};
+
 const PIPELINE_TABLES = {
   forecasts: {
     title: 'R Forecasts',
@@ -128,6 +141,57 @@ function formatMetric(value) {
 function formatThreshold(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? `${(parsed <= 1 ? parsed * 100 : parsed).toFixed(0)}%` : value;
+}
+
+function formatRate(value) {
+  const parsed = numericCsvValue(value);
+  return parsed === null ? '—' : `${(parsed <= 1 ? parsed * 100 : parsed).toFixed(1)}%`;
+}
+
+function modelMatchesFamily(model, family) {
+  const normalized = String(model || '').trim().toLowerCase();
+  if (family === 'SARIMAX') return normalized.includes('sarimax');
+  if (family === 'Prophet') return normalized.includes('prophet');
+  if (family === 'ETS') return normalized === 'ets' || normalized.includes('holt') || normalized.includes('exponential smoothing');
+  return normalized === 'naive';
+}
+
+function findRModelName(records, commodityCode, family) {
+  const models = [...new Set(
+    records
+      .filter((record) => record.commodity === commodityCode && modelMatchesFamily(record.model, family))
+      .map((record) => record.model)
+  )];
+  if (family === 'Prophet') {
+    return models.find((model) => model.trim().toLowerCase() === 'meta prophet') ||
+      models.find((model) => model.trim().toLowerCase() === 'prophet') ||
+      models[0] ||
+      null;
+  }
+  if (family === 'Naive') {
+    return models.find((model) => model.trim().toLowerCase() === 'naive') || null;
+  }
+  return models[0] || null;
+}
+
+function numericCsvValue(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readConfidenceBound(record, side) {
+  const key = Object.keys(record).find((header) => {
+    const normalized = header.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return normalized.startsWith(side) && (normalized.includes('95') || normalized.includes('ci'));
+  });
+  return key ? numericCsvValue(record[key]) : null;
+}
+
+function getChartWeekDate(weekStart) {
+  const date = new Date(`${weekStart}T00:00:00.000Z`);
+  // Align Monday-start R weeks with the simulator's Saturday week labels.
+  date.setUTCDate(date.getUTCDate() + 5);
+  return date.toISOString().slice(0, 10);
 }
 
 function parsePipelineCsv(fileName, text, origin) {
@@ -208,6 +272,8 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
   const [showDisclosureModal, setShowDisclosureModal] = useState(false);
   const [pipelineData, setPipelineData] = useState({});
   const [pipelineError, setPipelineError] = useState('');
+  const [rModel, setRModel] = useState('SARIMAX');
+  const [spikeThreshold, setSpikeThreshold] = useState(0.1);
 
   // Multivariate Exogenous Parameter Controls
   const [dieselPricePhp, setDieselPricePhp] = useState(65.50); // DOE baseline
@@ -321,10 +387,12 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
       const fVal = valuationMode === 'fvlcts' ? attr.fvlcts : attr.finalMultivariate;
       const bVal = valuationMode === 'fvlcts' ? (attr.basePrice * 0.94) : attr.basePrice;
       const interval = intervals[idx];
+      const forecastDate = new Date(`${lastHist.date}T00:00:00.000Z`);
+      forecastDate.setUTCDate(forecastDate.getUTCDate() + step * 7);
 
       points.push({
         period: `+${step}w`,
-        date: `Forecast W+${step}`,
+        date: forecastDate.toISOString().slice(0, 10),
         historical: null,
         forecast: Number(fVal.toFixed(2)),
         baseline: Number(bVal.toFixed(2)),
@@ -368,6 +436,90 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
     rawSeries, 
     commodity
   ]);
+
+  const rCommodityCode = R_COMMODITY_CODES[commodityId];
+  const allPipelineRecords = [
+    ...(pipelineData.forecasts?.records || []),
+    ...(pipelineData.accuracy?.records || []),
+    ...(pipelineData.sensitivity?.records || []),
+    ...(pipelineData.diagnostics?.records || [])
+  ];
+  const selectedRModelName = findRModelName(allPipelineRecords, rCommodityCode, rModel);
+  const selectedAccuracyRecord = (pipelineData.accuracy?.records || []).find((record) =>
+    record.commodity === rCommodityCode &&
+    record.model === selectedRModelName &&
+    record.split === 'Final Review' &&
+    record.evaluation_scope === 'all_weekly_grid'
+  ) || (pipelineData.accuracy?.records || []).find((record) =>
+    record.commodity === rCommodityCode && record.model === selectedRModelName
+  );
+  const accuracyRowsForCommodity = (pipelineData.accuracy?.records || []).filter((record) =>
+    record.commodity === rCommodityCode &&
+    record.split === 'Final Review' &&
+    record.evaluation_scope === 'all_weekly_grid'
+  );
+  const rForecastRows = (pipelineData.forecasts?.records || []).filter((record) =>
+    record.commodity === rCommodityCode &&
+    record.model === selectedRModelName &&
+    record.split === 'Final Review' &&
+    record.week_start > rawSeries[rawSeries.length - 1].date &&
+    numericCsvValue(record.predicted_php_kg) !== null
+  );
+  const selectedSensitivityRecord = (pipelineData.sensitivity?.records || []).find((record) =>
+    record.commodity === rCommodityCode &&
+    record.model === selectedRModelName &&
+    record.split === 'Final Review' &&
+    Number(record.threshold) === spikeThreshold
+  );
+  const selectedDiagnosticRecords = (pipelineData.diagnostics?.records || []).filter((record) =>
+    record.commodity === rCommodityCode && record.model === selectedRModelName
+  );
+  const accuracyMetricCards = ['MAE', 'RMSE', 'MAPE', 'MASE'].map((metric) => {
+    const value = numericCsvValue(selectedAccuracyRecord?.[metric]);
+    const comparisonValues = accuracyRowsForCommodity
+      .map((record) => numericCsvValue(record[metric]))
+      .filter((entry) => entry !== null);
+    const maximum = Math.max(...comparisonValues, 0);
+    return {
+      metric,
+      value,
+      width: value === null || maximum === 0 ? 0 : Math.min(100, (value / maximum) * 100)
+    };
+  });
+
+  const interactiveChartData = useMemo(() => {
+    const pointsByDate = new Map(chartData.map((point) => [point.date, { ...point }]));
+    const rmse = numericCsvValue(selectedAccuracyRecord?.RMSE);
+
+    rForecastRows.forEach((record) => {
+      const grossForecast = numericCsvValue(record.predicted_php_kg);
+      const forecast = valuationMode === 'fvlcts'
+        ? numericCsvValue(record.ias41_fvlcts_php_kg) ?? grossForecast
+        : grossForecast;
+      const scale = grossForecast ? forecast / grossForecast : 1;
+      const lower = readConfidenceBound(record, 'lower');
+      const upper = readConfidenceBound(record, 'upper');
+      const chartDate = getChartWeekDate(record.week_start);
+      const point = pointsByDate.get(chartDate) || {
+        period: chartDate.slice(5),
+        date: chartDate,
+        historical: null,
+        forecast: null,
+        baseline: null,
+        lower95: null,
+        upper95: null,
+        isForecast: true
+      };
+
+      point.rForecast = forecast;
+      point.rWeekStart = record.week_start;
+      point.rLower95 = lower ?? (rmse === null ? null : forecast - 1.96 * rmse * scale);
+      point.rUpper95 = upper ?? (rmse === null ? null : forecast + 1.96 * rmse * scale);
+      pointsByDate.set(chartDate, point);
+    });
+
+    return [...pointsByDate.values()].sort((first, second) => first.date.localeCompare(second.date));
+  }, [chartData, rForecastRows, selectedAccuracyRecord, valuationMode]);
 
   const resetExogenousDefaults = () => {
     setDieselPricePhp(65.50);
@@ -586,6 +738,22 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 </span>
               </div>
 
+              {pipelineData.forecasts && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-slate-400">R Model</span>
+                  <select
+                    value={rModel}
+                    onChange={(event) => setRModel(event.target.value)}
+                    aria-label="Select R forecast model"
+                    className="rounded-lg border border-fuchsia-500/30 bg-slate-950 px-2 py-1.5 text-[11px] text-fuchsia-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                  >
+                    {R_MODEL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Chart Legend Tags */}
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
                 <span className="flex items-center gap-1.5 text-cyan-400">
@@ -600,17 +768,26 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 <span className="flex items-center gap-1.5 text-emerald-500/60">
                   <span className="w-3 h-2 bg-emerald-500/20 border border-emerald-500/40 rounded" /> 95% CI
                 </span>
+                {rForecastRows.length > 0 && (
+                  <span className="flex items-center gap-1.5 text-fuchsia-300">
+                    <span className="w-3 h-0.5 bg-fuchsia-400 rounded-full" /> R {rModel} Forecast
+                  </span>
+                )}
               </div>
             </div>
 
             {/* Recharts Canvas */}
             <div className="h-[360px] w-full pt-2">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
+                <ComposedChart data={interactiveChartData} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
                   <defs>
                     <linearGradient id="multiCiGradient" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
                       <stop offset="95%" stopColor="#10b981" stopOpacity={0.03} />
+                    </linearGradient>
+                    <linearGradient id="rCiGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#d946ef" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="#d946ef" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
 
@@ -673,6 +850,22 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                               </div>
                             </div>
                           )}
+
+                          {data.rForecast !== undefined && (
+                            <div className="space-y-1 border-t border-slate-800 pt-2">
+                              <div className="flex justify-between font-bold text-fuchsia-300">
+                                <span>R {rModel} Forecast:</span>
+                                <span>₱{Number(data.rForecast).toFixed(2)}/kg</span>
+                              </div>
+                              <div className="text-right text-[9px] text-slate-500">R week of {data.rWeekStart}</div>
+                              {data.rLower95 !== null && data.rUpper95 !== null && (
+                                <div className="flex justify-between text-[10px] text-fuchsia-200/80">
+                                  <span>Approx. 95% bound:</span>
+                                  <span>₱{Number(data.rLower95).toFixed(2)} – ₱{Number(data.rUpper95).toFixed(2)}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     }}
@@ -693,6 +886,25 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                     fill="#020617"
                     fillOpacity={1}
                   />
+
+                  {rForecastRows.length > 0 && (
+                    <>
+                      <Area
+                        type="monotone"
+                        dataKey="rUpper95"
+                        stroke="transparent"
+                        fill="url(#rCiGradient)"
+                        fillOpacity={1}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="rLower95"
+                        stroke="transparent"
+                        fill="#020617"
+                        fillOpacity={1}
+                      />
+                    </>
+                  )}
 
                   {/* Baseline Projection Line (Without Exogenous Shocks) */}
                   <Line
@@ -724,9 +936,28 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                     dot={{ r: 4, fill: '#059669', stroke: '#34d399', strokeWidth: 2 }}
                     activeDot={{ r: 7, fill: '#10b981', stroke: '#ecfdf5' }}
                   />
+                  {rForecastRows.length > 0 && (
+                    <Line
+                      type="monotone"
+                      dataKey="rForecast"
+                      name={`R ${rModel}`}
+                      stroke="#e879f9"
+                      strokeWidth={2.5}
+                      dot={{ r: 3, fill: '#d946ef', stroke: '#f0abfc', strokeWidth: 1.5 }}
+                      activeDot={{ r: 6, fill: '#e879f9', stroke: '#fae8ff' }}
+                      connectNulls
+                    />
+                  )}
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
+            {pipelineData.forecasts && (
+              <p className="text-[10px] text-slate-500">
+                {rForecastRows.length
+                  ? `Showing R ${rModel} future rows for ${commodity.name}. Bounds use explicit CSV intervals when present; otherwise they are approximated as forecast ± 1.96 × R RMSE.`
+                  : `No R ${rModel} forecast rows are available for ${commodity.name}; the exogenous stress projection remains active.`}
+              </p>
+            )}
           </div>
 
           {/* Impact Decomposition & Attribution Table */}
@@ -781,6 +1012,9 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 <p className="mt-1 text-xs text-slate-400">
                   R-computed forecasts, accuracy scores, spike thresholds, and residual diagnostics.
                 </p>
+                <p className="mt-1 text-[10px] text-amber-300/80">
+                  Bundled R outputs are marked provisional proxy analyses; the 95% chart band uses R RMSE when interval bounds are not exported.
+                </p>
               </div>
               <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
                 <FileText className="w-4 h-4" />
@@ -813,6 +1047,106 @@ export default function ForecastingView({ selectedCommodityId, onSelectCommodity
                 {pipelineError}
               </p>
             )}
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-100">Interactive Spike Sensitivity</h3>
+                  <div className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1" aria-label="Spike threshold">
+                    {[0.05, 0.1, 0.15].map((threshold) => (
+                      <button
+                        key={threshold}
+                        type="button"
+                        onClick={() => setSpikeThreshold(threshold)}
+                        aria-pressed={spikeThreshold === threshold}
+                        className={`rounded-md px-2.5 py-1 text-[10px] font-mono transition ${
+                          spikeThreshold === threshold
+                            ? 'bg-amber-400 text-slate-950 font-bold'
+                            : 'text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        {formatThreshold(threshold)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  {commodity.name} · {selectedRModelName || rModel} · R held-out sensitivity results
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'Precision', value: selectedSensitivityRecord?.precision, color: 'text-cyan-300' },
+                    { label: 'Recall', value: selectedSensitivityRecord?.recall, color: 'text-amber-300' },
+                    { label: 'F1-Score', value: selectedSensitivityRecord?.F1, color: 'text-emerald-300' }
+                  ].map((metric) => (
+                    <div key={metric.label} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
+                      <div className="text-[10px] text-slate-400">{metric.label}</div>
+                      <div className={`mt-1 text-lg font-bold font-mono ${metric.color}`}>
+                        {formatRate(metric.value)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {!selectedSensitivityRecord && (
+                  <p className="text-[10px] text-slate-500">
+                    No matching sensitivity row for this commodity, model, and threshold.
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-100">Model Accuracy &amp; Diagnostics</h3>
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    {commodity.name} · {selectedRModelName || rModel} · Final Review (all weekly grid)
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {accuracyMetricCards.map(({ metric, value, width }) => {
+                    const isStrongMase = metric === 'MASE' && value !== null && value < 1;
+                    const color = isStrongMase ? 'bg-emerald-400' : 'bg-cyan-400';
+                    return (
+                      <div key={metric} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{metric}</span>
+                          {isStrongMase && <span className="text-emerald-300">MASE &lt; 1</span>}
+                        </div>
+                        <div className={`mt-1 font-mono text-sm font-bold ${isStrongMase ? 'text-emerald-300' : 'text-slate-100'}`}>
+                          {value === null ? '—' : `${value.toFixed(2)}${metric === 'MAPE' ? '%' : ''}`}
+                        </div>
+                        <div className="mt-2 h-1 rounded-full bg-slate-800">
+                          <div className={`h-1 rounded-full ${color}`} style={{ width: `${width}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {selectedDiagnosticRecords.length > 0 ? selectedDiagnosticRecords.map((record) => {
+                    const passed = record.white_noise_residuals_p05 === 'TRUE';
+                    return (
+                      <span
+                        key={`${record.model}-${record.feature_mode}`}
+                        className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                          passed
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                            : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                        }`}
+                      >
+                        {record.feature_mode}: {passed ? 'PASS' : 'FAIL'}
+                      </span>
+                    );
+                  }) : (
+                    <span className="rounded-full border border-slate-700 bg-slate-800/50 px-2.5 py-1 text-[10px] text-slate-400">
+                      No matching residual diagnostic
+                    </span>
+                  )}
+                </div>
+                {!selectedAccuracyRecord && (
+                  <p className="text-[10px] text-slate-500">No matching R accuracy row is available.</p>
+                )}
+              </div>
+            </div>
 
             <div className="space-y-5">
               {pipelineData.forecasts && (
