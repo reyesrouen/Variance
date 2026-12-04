@@ -348,19 +348,19 @@ async function fetchBundledPipelineFiles() {
 function PipelineTable({ id, title, rows, columns }) {
   return (
     <div id={id} className="space-y-2">
-      <h3 className="text-xs font-semibold text-slate-200">{title}</h3>
-      <div className="max-h-72 overflow-auto rounded-xl border border-slate-800">
+      <h3 className="text-xs font-semibold text-slate-800">{title}</h3>
+      <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
         <table className="w-full min-w-max text-left text-xs font-mono">
-          <thead className="sticky top-0 bg-slate-950 text-slate-400">
+          <thead className="sticky top-0 bg-white text-slate-600">
             <tr>
               {columns.map((column) => (
                 <th key={column.key} className="whitespace-nowrap px-3 py-2">{column.label}</th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60 text-slate-300">
+          <tbody className="divide-y divide-slate-200 text-slate-600">
             {rows.slice(0, 50).map((row, index) => (
-              <tr key={`${title}-${index}`} className="hover:bg-slate-800/30">
+              <tr key={`${title}-${index}`} className="hover:bg-slate-50">
                 {columns.map((column) => {
                   const value = row[column.key];
                   const displayValue = value === undefined || value === null || value === '' || value === 'NA'
@@ -373,7 +373,7 @@ function PipelineTable({ id, title, rows, columns }) {
           </tbody>
         </table>
         {rows.length > 50 && (
-          <p className="border-t border-slate-800 px-3 py-2 text-[10px] text-slate-500">
+          <p className="border-t border-slate-200 px-3 py-2 text-[10px] text-slate-500">
             Showing 50 of {rows.length} rows.
           </p>
         )}
@@ -943,23 +943,23 @@ export default function ForecastingView({
   return (
     <div className="space-y-6">
       {/* Top Header & Core Selectors */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 backdrop-blur-sm">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-100">{commodity.name} Multivariate Price Estimation</h1>
-            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            <h1 className="text-xl font-bold text-slate-900">{commodity.name} Multivariate Price Estimation</h1>
+            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/30">
               DOE Fuel + PAGASA Weather Integrated
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Simulates future price trajectories driven by 7-day lagged fuel pump inflation, regional weather anomalies, and IAS 41 Fair Value Less Costs to Sell (FVLCTS).
+          <p className="text-xs text-slate-600 mt-1 max-w-2xl">
+            Historical project data through May 30, 2026. Forecasts use editable spot-price and driver inputs; these are simulations, not a live market feed.
           </p>
         </div>
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Dual Valuation Mode Toggle */}
-          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-mono">
+          <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200 text-xs font-mono">
             <button
               onClick={() => {
                 setValuationMode('fvlcts');
@@ -968,7 +968,7 @@ export default function ForecastingView({
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer font-semibold ${
                 valuationMode === 'fvlcts'
                   ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-600 hover:text-slate-800'
               }`}
             >
               IAS 41 FVLCTS (Net)
@@ -981,7 +981,7 @@ export default function ForecastingView({
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer font-semibold ${
                 valuationMode === 'gross'
                   ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-600 hover:text-slate-800'
               }`}
             >
               DA/PSA Spot (Gross)
@@ -998,7 +998,7 @@ export default function ForecastingView({
                 commodityId: e.target.value
               });
             }}
-            className="bg-slate-950 border border-slate-700/80 text-slate-200 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
+            className="bg-white border border-slate-300 text-slate-800 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
           >
             {COMMODITIES_METADATA.map((c) => (
               <option key={c.id} value={c.id}>
@@ -1016,7 +1016,7 @@ export default function ForecastingView({
                 modelType: e.target.value
               });
             }}
-            className="bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
+            className="bg-emerald-50 border border-emerald-500/40 text-emerald-800 text-xs rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer font-medium"
           >
             <option value="sarimax">SARIMAX (auto.arima + xreg)</option>
             <option value="prophet">Meta Prophet (Additive GAM)</option>
@@ -1029,17 +1029,17 @@ export default function ForecastingView({
       {/* Driver Summary & Exogenous Metric Ribbons */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Metric 1: Current vs Multivariate Projected */}
-        <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
-          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
+          <div className="text-[11px] text-slate-600 flex items-center justify-between">
             <span>Projected {horizon}w Rate</span>
-            <span className="text-[10px] font-mono text-emerald-400">Multivariate</span>
+            <span className="text-[10px] font-mono text-emerald-700">Multivariate</span>
           </div>
-          <div className="text-2xl font-bold font-mono text-emerald-400">
+          <div className="text-2xl font-bold font-mono text-emerald-700">
             PHP {finalForecastPrice.toFixed(2)}
-            <span className="text-xs font-normal text-slate-400 font-sans ml-1">/kg</span>
+            <span className="text-xs font-normal text-slate-600 font-sans ml-1">/kg</span>
           </div>
           <div className="flex items-center gap-1.5 text-xs font-mono">
-            <span className={finalForecastPrice >= currentPrice ? 'text-amber-400' : 'text-emerald-400'}>
+            <span className={finalForecastPrice >= currentPrice ? 'text-amber-700' : 'text-emerald-700'}>
               {finalForecastPrice >= currentPrice ? '+' : ''}
               {(((finalForecastPrice - currentPrice) / currentPrice) * 100).toFixed(1)}%
             </span>
@@ -1048,43 +1048,43 @@ export default function ForecastingView({
         </div>
 
         {/* Metric 2: Fuel Freight Pass-Through Driver */}
-        <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
-          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
+          <div className="text-[11px] text-slate-600 flex items-center justify-between">
             <span className="flex items-center gap-1">
-              <Fuel className="w-3.5 h-3.5 text-amber-400" />
+              <Fuel className="w-3.5 h-3.5 text-amber-700" />
               Fuel Pass-Through
             </span>
-            <span className="text-[10px] font-mono text-amber-400">r = {sensitivities.correlationFuel}</span>
+            <span className="text-[10px] font-mono text-amber-700">r = {sensitivities.correlationFuel}</span>
           </div>
           <div className={`text-2xl font-bold font-mono ${
-            estimationResult.driverSummary.netFuelEffectPhp > 0 ? 'text-amber-400' : 'text-emerald-400'
+            estimationResult.driverSummary.netFuelEffectPhp > 0 ? 'text-amber-700' : 'text-emerald-700'
           }`}>
             {estimationResult.driverSummary.netFuelEffectPhp > 0 ? '+' : ''}
             PHP {estimationResult.driverSummary.netFuelEffectPhp.toFixed(2)}
-            <span className="text-xs font-normal text-slate-400 font-sans ml-1">/kg</span>
+            <span className="text-xs font-normal text-slate-600 font-sans ml-1">/kg</span>
           </div>
-          <div className="text-[10px] text-slate-400 font-mono">
+          <div className="text-[10px] text-slate-600 font-mono">
             Diesel: ₱{dieselPricePhp.toFixed(2)}/L (β = {sensitivities.fuelElasticityBeta})
           </div>
         </div>
 
         {/* Metric 3: Weather Disruption Driver */}
-        <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
-          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 backdrop-blur-sm shadow-sm space-y-1">
+          <div className="text-[11px] text-slate-600 flex items-center justify-between">
             <span className="flex items-center gap-1">
-              <CloudRain className="w-3.5 h-3.5 text-cyan-400" />
+              <CloudRain className="w-3.5 h-3.5 text-cyan-700" />
               Weather Disruption
             </span>
-            <span className="text-[10px] font-mono text-cyan-400">r = {sensitivities.correlationRainfall}</span>
+            <span className="text-[10px] font-mono text-cyan-700">r = {sensitivities.correlationRainfall}</span>
           </div>
           <div className={`text-2xl font-bold font-mono ${
-            estimationResult.driverSummary.netWeatherEffectPhp > 0 ? 'text-cyan-400' : 'text-slate-300'
+            estimationResult.driverSummary.netWeatherEffectPhp > 0 ? 'text-cyan-700' : 'text-slate-600'
           }`}>
             {estimationResult.driverSummary.netWeatherEffectPhp > 0 ? '+' : ''}
             PHP {estimationResult.driverSummary.netWeatherEffectPhp.toFixed(2)}
-            <span className="text-xs font-normal text-slate-400 font-sans ml-1">/kg</span>
+            <span className="text-xs font-normal text-slate-600 font-sans ml-1">/kg</span>
           </div>
-          <div className="text-[10px] text-slate-400 font-mono">
+          <div className="text-[10px] text-slate-600 font-mono">
             {station.name.split(' ')[0]} ({typhoonSeverity})
           </div>
         </div>
@@ -1093,9 +1093,9 @@ export default function ForecastingView({
         <div className={`rounded-2xl p-4 border backdrop-blur-sm space-y-1 ${
           spikeInfo.alert
             ? spikeInfo.severity === 'CRITICAL'
-              ? 'bg-red-950/40 border-red-500/50 text-red-200'
-              : 'bg-amber-950/40 border-amber-500/50 text-amber-200'
-            : 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+              ? 'bg-red-50 border-red-500/50 text-red-800'
+              : 'bg-amber-50 border-amber-500/50 text-amber-900'
+            : 'bg-emerald-50 border-emerald-500/30 text-emerald-800'
         }`}>
           <div className="text-[11px] flex items-center justify-between font-semibold">
             <span className="flex items-center gap-1.5">
@@ -1107,7 +1107,7 @@ export default function ForecastingView({
           <div className="text-xl font-bold font-mono">
             {spikeInfo.pctChange}%
           </div>
-          <div className="text-[10px] text-slate-400 font-mono">
+          <div className="text-[10px] text-slate-600 font-mono">
             F1 Confidence: {spikeInfo.f1Score || 0.90} (10% Rule)
           </div>
         </div>
@@ -1117,21 +1117,21 @@ export default function ForecastingView({
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Left 3 Cols: Interactive Chart with Component Decomposition */}
         <div className="lg:col-span-3 space-y-4">
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 backdrop-blur-sm space-y-4">
             {/* Chart Legend & Toggles */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-slate-200">
+                <span className="text-xs font-semibold text-slate-800">
                   {commodity.name} Projection Curve
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                   {valuationMode === 'fvlcts' ? 'IAS 41 FVLCTS (Net)' : 'Spot Market Price (Gross)'}
                 </span>
               </div>
 
               {pipelineData.forecasts && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-slate-400">R Model</span>
+                  <span className="text-[10px] text-slate-600">R Model</span>
                   <select
                     value={rModel}
                     onChange={(event) => {
@@ -1141,7 +1141,7 @@ export default function ForecastingView({
                       });
                     }}
                     aria-label="Select R forecast model"
-                    className="rounded-lg border border-fuchsia-500/30 bg-slate-950 px-2 py-1.5 text-[11px] text-fuchsia-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                    className="rounded-lg border border-fuchsia-500/30 bg-white px-2 py-1.5 text-[11px] text-fuchsia-800 focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
                   >
                     {R_MODEL_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>{option.label}</option>
@@ -1152,10 +1152,10 @@ export default function ForecastingView({
 
               {/* Chart Legend Tags */}
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-                <span className="flex items-center gap-1.5 text-cyan-400">
+                <span className="flex items-center gap-1.5 text-cyan-700">
                   <span className="w-3 h-0.5 bg-cyan-400 rounded-full" /> Observed Historical
                 </span>
-                <span className="flex items-center gap-1.5 text-emerald-400">
+                <span className="flex items-center gap-1.5 text-emerald-700">
                   <span className="w-3 h-0.5 border-t-2 border-dashed border-emerald-400" /> Multivariate Projection
                 </span>
                 <span className="flex items-center gap-1.5 text-slate-500">
@@ -1165,7 +1165,7 @@ export default function ForecastingView({
                   <span className="w-3 h-2 bg-emerald-500/20 border border-emerald-500/40 rounded" /> 95% CI
                 </span>
                 {rForecastRows.length > 0 && (
-                  <span className="flex items-center gap-1.5 text-fuchsia-300">
+                  <span className="flex items-center gap-1.5 text-fuchsia-800">
                     <span className="w-3 h-0.5 bg-fuchsia-400 rounded-full" /> R {rModel} Forecast
                   </span>
                 )}
@@ -1187,20 +1187,20 @@ export default function ForecastingView({
                     </linearGradient>
                   </defs>
 
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
                   
                   <XAxis 
                     dataKey="period" 
-                    stroke="#64748b" 
-                    tick={{ fill: '#64748b', fontSize: 11, fontFamily: 'monospace' }}
-                    tickLine={{ stroke: '#334155' }}
+                    stroke="var(--text-secondary)" 
+                    tick={{ fill: 'var(--text-secondary)', fontSize: 11, fontFamily: 'monospace' }}
+                    tickLine={{ stroke: 'var(--border-strong)' }}
                   />
                   
                   <YAxis 
                     domain={['auto', 'auto']} 
-                    stroke="#64748b" 
-                    tick={{ fill: '#64748b', fontSize: 11, fontFamily: 'monospace' }}
-                    tickLine={{ stroke: '#334155' }}
+                    stroke="var(--text-secondary)" 
+                    tick={{ fill: 'var(--text-secondary)', fontSize: 11, fontFamily: 'monospace' }}
+                    tickLine={{ stroke: 'var(--border-strong)' }}
                     tickFormatter={(val) => `₱${val}`}
                   />
 
@@ -1209,14 +1209,14 @@ export default function ForecastingView({
                       if (!active || !payload || !payload.length) return null;
                       const data = payload[0].payload;
                       return (
-                        <div className="bg-slate-950/95 border border-slate-700/80 rounded-xl p-3.5 shadow-xl backdrop-blur-md text-xs font-mono space-y-2 min-w-[220px]">
-                          <div className="text-slate-400 font-semibold border-b border-slate-800 pb-1 flex justify-between">
+                        <div className="bg-white border border-slate-300 rounded-xl p-3.5 shadow-xl backdrop-blur-md text-xs font-mono space-y-2 min-w-[220px]">
+                          <div className="text-slate-600 font-semibold border-b border-slate-200 pb-1 flex justify-between">
                             <span>Period: {data.period}</span>
                             <span>{data.date}</span>
                           </div>
                           
                           {data.historical !== null && (
-                            <div className="text-cyan-300 flex justify-between">
+                            <div className="text-cyan-800 flex justify-between">
                               <span>Observed:</span>
                               <span className="font-bold">₱{Number(data.historical).toFixed(2)}/kg</span>
                             </div>
@@ -1224,23 +1224,23 @@ export default function ForecastingView({
 
                           {data.forecast !== null && data.isForecast && (
                             <div className="space-y-1">
-                              <div className="text-emerald-400 flex justify-between font-bold">
+                              <div className="text-emerald-700 flex justify-between font-bold">
                                 <span>Multivariate Estimate:</span>
                                 <span>₱{Number(data.forecast).toFixed(2)}/kg</span>
                               </div>
-                              <div className="text-slate-400 flex justify-between text-[11px]">
+                              <div className="text-slate-600 flex justify-between text-[11px]">
                                 <span>Base Trend (no shock):</span>
                                 <span>₱{Number(data.baseline).toFixed(2)}/kg</span>
                               </div>
-                              <div className="text-amber-400 flex justify-between text-[10px] pt-1 border-t border-slate-800">
+                              <div className="text-amber-700 flex justify-between text-[10px] pt-1 border-t border-slate-200">
                                 <span>Fuel Pass-through:</span>
                                 <span>{data.fuelDelta >= 0 ? '+' : ''}₱{data.fuelDelta}/kg</span>
                               </div>
-                              <div className="text-cyan-400 flex justify-between text-[10px]">
+                              <div className="text-cyan-700 flex justify-between text-[10px]">
                                 <span>Weather & Typhoon:</span>
                                 <span>{data.weatherDelta >= 0 ? '+' : ''}₱{data.weatherDelta}/kg</span>
                               </div>
-                              <div className="text-emerald-500/80 flex justify-between text-[10px]">
+                              <div className="text-emerald-800 flex justify-between text-[10px]">
                                 <span>95% CI Range:</span>
                                 <span>₱{data.lower95} – ₱{data.upper95}</span>
                               </div>
@@ -1248,14 +1248,14 @@ export default function ForecastingView({
                           )}
 
                           {data.rForecast !== undefined && (
-                            <div className="space-y-1 border-t border-slate-800 pt-2">
-                              <div className="flex justify-between font-bold text-fuchsia-300">
+                            <div className="space-y-1 border-t border-slate-200 pt-2">
+                              <div className="flex justify-between font-bold text-fuchsia-800">
                                 <span>R {rModel} Forecast:</span>
                                 <span>₱{Number(data.rForecast).toFixed(2)}/kg</span>
                               </div>
                               <div className="text-right text-[9px] text-slate-500">R week of {data.rWeekStart}</div>
                               {data.rLower95 !== null && data.rUpper95 !== null && (
-                                <div className="flex justify-between text-[10px] text-fuchsia-200/80">
+                                <div className="flex justify-between text-[10px] text-fuchsia-800/80">
                                   <span>Approx. 95% bound:</span>
                                   <span>₱{Number(data.rLower95).toFixed(2)} – ₱{Number(data.rUpper95).toFixed(2)}</span>
                                 </div>
@@ -1279,7 +1279,7 @@ export default function ForecastingView({
                     type="monotone"
                     dataKey="lower95"
                     stroke="transparent"
-                    fill="#020617"
+                    fill="var(--bg-surface-elevated)"
                     fillOpacity={1}
                   />
 
@@ -1296,7 +1296,7 @@ export default function ForecastingView({
                         type="monotone"
                         dataKey="rLower95"
                         stroke="transparent"
-                        fill="#020617"
+                        fill="var(--bg-surface-elevated)"
                         fillOpacity={1}
                       />
                     </>
@@ -1306,7 +1306,7 @@ export default function ForecastingView({
                   <Line
                     type="monotone"
                     dataKey="baseline"
-                    stroke="#475569"
+                    stroke="var(--text-muted)"
                     strokeWidth={1.5}
                     strokeDasharray="4 4"
                     dot={false}
@@ -1316,10 +1316,10 @@ export default function ForecastingView({
                   <Line
                     type="monotone"
                     dataKey="historical"
-                    stroke="#22d3ee"
+                    stroke="#159bb0"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#0891b2', stroke: '#22d3ee', strokeWidth: 1.5 }}
-                    activeDot={{ r: 6, fill: '#06b6d4', stroke: '#cffafe' }}
+                    dot={{ r: 3.5, fill: '#0e7490', stroke: '#159bb0', strokeWidth: 1.5 }}
+                    activeDot={{ r: 6, fill: '#0e7490', stroke: '#cffafe' }}
                   />
 
                   {/* Multivariate Forecast Line */}
@@ -1337,10 +1337,10 @@ export default function ForecastingView({
                       type="monotone"
                       dataKey="rForecast"
                       name={`R ${rModel}`}
-                      stroke="#e879f9"
+                      stroke="#a21caf"
                       strokeWidth={2.5}
-                      dot={{ r: 3, fill: '#d946ef', stroke: '#f0abfc', strokeWidth: 1.5 }}
-                      activeDot={{ r: 6, fill: '#e879f9', stroke: '#fae8ff' }}
+                      dot={{ r: 3, fill: '#a21caf', stroke: '#d946ef', strokeWidth: 1.5 }}
+                      activeDot={{ r: 6, fill: '#a21caf', stroke: '#fae8ff' }}
                       connectNulls
                     />
                   )}
@@ -1357,11 +1357,11 @@ export default function ForecastingView({
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <section className="rounded-2xl border border-cyan-500/25 bg-slate-900/80 p-4 shadow-lg shadow-cyan-950/10" aria-label="Out-of-sample accuracy benchmark">
+            <section className="rounded-2xl border border-cyan-500/25 bg-white p-4 shadow-lg shadow-cyan-950/10" aria-label="Out-of-sample accuracy benchmark">
               <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-100">Out-of-Sample Accuracy Benchmark</h3>
-                  <p className="mt-1 text-[10px] text-slate-400">{commodity.name} · Final Review (all weekly grid)</p>
+                  <h3 className="text-sm font-bold text-slate-900">Out-of-Sample Accuracy Benchmark</h3>
+                  <p className="mt-1 text-[10px] text-slate-600">{commodity.name} · Final Review (all weekly grid)</p>
                 </div>
                 <span className="text-[10px] text-slate-500">MASE &lt; 1 beats Naive</span>
               </div>
@@ -1369,33 +1369,33 @@ export default function ForecastingView({
                 {pipelineData.accuracy && accuracyBenchmarkData.some((row) => row.RMSE !== null || row.MASE !== null) ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={accuracyBenchmarkData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }} barGap={5}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                      <XAxis dataKey="model" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                      <XAxis dataKey="model" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
                       <YAxis
                         yAxisId="rmse"
-                        tick={{ fill: '#94a3b8', fontSize: 9 }}
+                        tick={{ fill: 'var(--text-secondary)', fontSize: 9 }}
                         tickFormatter={(value) => Number(value).toFixed(0)}
-                        label={{ value: 'RMSE (PHP/kg)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 9 }}
+                        label={{ value: 'RMSE (PHP/kg)', angle: -90, position: 'insideLeft', fill: 'var(--text-secondary)', fontSize: 9 }}
                       />
                       <YAxis
                         yAxisId="mase"
                         orientation="right"
                         domain={[0, 'auto']}
-                        tick={{ fill: '#fbbf24', fontSize: 9 }}
+                        tick={{ fill: 'var(--text-warning)', fontSize: 9 }}
                       />
                       <Tooltip
-                        contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                        contentStyle={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: 10, color: 'var(--text-primary)', fontSize: 11 }}
                         formatter={(value, name) => [value === null ? '—' : Number(value).toFixed(2), name]}
                       />
                       <Legend wrapperStyle={{ fontSize: 10 }} />
                       <ReferenceLine
                         yAxisId="mase"
                         y={1}
-                        stroke="#fbbf24"
+                        stroke="var(--text-warning)"
                         strokeDasharray="5 4"
-                        label={{ value: 'MASE = 1', fill: '#fbbf24', fontSize: 9, position: 'insideTopRight' }}
+                        label={{ value: 'MASE = 1', fill: 'var(--text-warning)', fontSize: 9, position: 'insideTopRight' }}
                       />
-                      <Bar yAxisId="rmse" dataKey="RMSE" name="RMSE" fill="#22d3ee" radius={[3, 3, 0, 0]} />
+                      <Bar yAxisId="rmse" dataKey="RMSE" name="RMSE" fill="#159bb0" radius={[3, 3, 0, 0]} />
                       <Bar yAxisId="mase" dataKey="MASE" name="MASE" fill="#f59e0b" radius={[3, 3, 0, 0]} />
                     </ComposedChart>
                   </ResponsiveContainer>
@@ -1407,15 +1407,15 @@ export default function ForecastingView({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-amber-500/25 bg-slate-900/80 p-4 shadow-lg shadow-amber-950/10" aria-label="Price spike alert trade-off">
+            <section className="rounded-2xl border border-amber-500/25 bg-white p-4 shadow-lg shadow-amber-950/10" aria-label="Price spike alert trade-off">
               <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-100">Price-Spike Alert Trade-Off</h3>
-                  <p className="mt-1 text-[10px] text-slate-400">
+                  <h3 className="text-sm font-bold text-slate-900">Price-Spike Alert Trade-Off</h3>
+                  <p className="mt-1 text-[10px] text-slate-600">
                     {commodity.name} · {selectedRModelName || rModel} · Final Review
                   </p>
                 </div>
-                <div className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1" aria-label="Spike threshold">
+                <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1" aria-label="Spike threshold">
                   {[0.05, 0.1, 0.15].map((threshold) => (
                     <button
                       key={threshold}
@@ -1430,7 +1430,7 @@ export default function ForecastingView({
                       className={`rounded-md px-2.5 py-1 text-[10px] font-mono transition ${
                         spikeThreshold === threshold
                           ? 'bg-amber-400 text-slate-950 font-bold'
-                          : 'text-slate-400 hover:text-slate-100'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       {formatThreshold(threshold)}
@@ -1444,28 +1444,28 @@ export default function ForecastingView({
                 ) ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={spikeSensitivityChartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                      <XAxis dataKey="threshold" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                      <XAxis dataKey="threshold" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
                       <YAxis
                         domain={[0, 1]}
-                        tick={{ fill: '#94a3b8', fontSize: 9 }}
+                        tick={{ fill: 'var(--text-secondary)', fontSize: 9 }}
                         tickFormatter={(value) => `${Math.round(Number(value) * 100)}%`}
                       />
                       <Tooltip
-                        contentStyle={{ background: '#020617', border: '1px solid #334155', borderRadius: 10, fontSize: 11 }}
+                        contentStyle={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: 10, color: 'var(--text-primary)', fontSize: 11 }}
                         formatter={(value, name) => [value === null ? '—' : `${(Number(value) * 100).toFixed(1)}%`, name]}
                       />
                       <Legend wrapperStyle={{ fontSize: 10 }} />
-                      <ReferenceLine x={formatThreshold(spikeThreshold)} stroke="#fbbf24" strokeDasharray="4 4" />
-                      <Bar dataKey="Precision" fill="#22d3ee" radius={[3, 3, 0, 0]} />
+                      <ReferenceLine x={formatThreshold(spikeThreshold)} stroke="var(--text-warning)" strokeDasharray="4 4" />
+                      <Bar dataKey="Precision" fill="#159bb0" radius={[3, 3, 0, 0]} />
                       <Bar dataKey="Recall" fill="#f59e0b" radius={[3, 3, 0, 0]} />
                       <Line
                         type="monotone"
                         dataKey="F1-Score"
-                        stroke="#a78bfa"
+                        stroke="#6d4ac4"
                         strokeWidth={2.5}
                         connectNulls
-                        dot={{ r: 4, fill: '#a78bfa' }}
+                        dot={{ r: 4, fill: '#6d4ac4' }}
                       />
                     </ComposedChart>
                   </ResponsiveContainer>
@@ -1479,40 +1479,40 @@ export default function ForecastingView({
           </div>
 
           {/* Impact Decomposition & Attribution Table */}
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 backdrop-blur-sm space-y-3">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 backdrop-blur-sm space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              <h3 className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-emerald-700" />
                 Exogenous Driver Attribution Decomposition Table
               </h3>
-              <span className="text-[10px] font-mono text-slate-400">DOE Diesel & PAGASA Lag Integration</span>
+              <span className="text-[10px] font-mono text-slate-600">DOE Diesel & PAGASA Lag Integration</span>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead>
-                  <tr className="border-b border-slate-800 text-slate-400 text-[10px]">
+                  <tr className="border-b border-slate-200 text-slate-600 text-[10px]">
                     <th className="pb-2">Horizon</th>
                     <th className="pb-2">Base Autoregressive Price</th>
-                    <th className="pb-2 text-amber-400">Fuel Freight Shift (7d)</th>
-                    <th className="pb-2 text-cyan-400">Weather & Typhoon (14d)</th>
-                    <th className="pb-2 font-bold text-emerald-400">Multivariate Price</th>
+                    <th className="pb-2 text-amber-700">Fuel Freight Shift (7d)</th>
+                    <th className="pb-2 text-cyan-700">Weather & Typhoon (14d)</th>
+                    <th className="pb-2 font-bold text-emerald-700">Multivariate Price</th>
                     <th className="pb-2 text-right">Net IAS 41 FVLCTS</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                <tbody className="divide-y divide-slate-200 text-slate-600">
                   {estimationResult.componentAttribution.map((attr) => (
-                    <tr key={attr.horizonWeek} className="hover:bg-slate-800/30 transition">
-                      <td className="py-2.5 font-bold text-slate-200">W+{attr.horizonWeek}</td>
-                      <td className="py-2.5 text-slate-400">₱{attr.basePrice.toFixed(2)}/kg</td>
-                      <td className="py-2.5 text-amber-400">
+                    <tr key={attr.horizonWeek} className="hover:bg-slate-50 transition">
+                      <td className="py-2.5 font-bold text-slate-800">W+{attr.horizonWeek}</td>
+                      <td className="py-2.5 text-slate-600">₱{attr.basePrice.toFixed(2)}/kg</td>
+                      <td className="py-2.5 text-amber-700">
                         {attr.fuelDeltaPhp >= 0 ? '+' : ''}₱{attr.fuelDeltaPhp.toFixed(2)}/kg
                       </td>
-                      <td className="py-2.5 text-cyan-400">
+                      <td className="py-2.5 text-cyan-700">
                         {attr.weatherDeltaPhp >= 0 ? '+' : ''}₱{attr.weatherDeltaPhp.toFixed(2)}/kg
                       </td>
-                      <td className="py-2.5 font-bold text-emerald-400">₱{attr.finalMultivariate.toFixed(2)}/kg</td>
-                      <td className="py-2.5 text-right font-mono text-emerald-300">₱{attr.fvlcts.toFixed(2)}/kg</td>
+                      <td className="py-2.5 font-bold text-emerald-700">₱{attr.finalMultivariate.toFixed(2)}/kg</td>
+                      <td className="py-2.5 text-right font-mono text-emerald-800">₱{attr.fvlcts.toFixed(2)}/kg</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1520,22 +1520,22 @@ export default function ForecastingView({
             </div>
           </div>
 
-          <section id="r-pipeline-outputs" className="scroll-mt-24 bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-lg shadow-cyan-950/20" aria-label="R Pipeline Outputs and Model Diagnostics">
+          <section id="r-pipeline-outputs" className="scroll-mt-24 bg-white border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-lg shadow-cyan-950/20" aria-label="R Pipeline Outputs and Model Diagnostics">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-cyan-400" />
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-cyan-700" />
                   R Pipeline Outputs &amp; Model Diagnostics
                 </h2>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-slate-600">
                   R-computed forecasts, accuracy scores, spike thresholds, and residual diagnostics.
                 </p>
-                <p className="mt-1 text-[10px] text-amber-300/80">
+                <p className="mt-1 text-[10px] text-amber-800/80">
                   Bundled R outputs are marked provisional proxy analyses; the 95% chart band uses R RMSE when interval bounds are not exported.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer">
+                <label className="inline-flex items-center gap-2 self-start rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-900 hover:bg-cyan-500/25 cursor-pointer">
                   <FileText className="w-4 h-4" />
                   Load R Pipeline CSV
                   <input
@@ -1553,14 +1553,14 @@ export default function ForecastingView({
                       type="button"
                       onClick={() => setHidePipelineBadges((hidden) => !hidden)}
                       aria-expanded={!hidePipelineBadges}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[10px] font-semibold text-slate-600 hover:border-slate-500 hover:text-slate-900"
                     >
                       {hidePipelineBadges ? `Show Files (${loadedFileCount})` : 'Hide Files'}
                     </button>
                     <button
                       type="button"
                       onClick={clearAllPipelineFiles}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-500/20"
                     >
                       <Trash2 className="h-3 w-3" />
                       Clear All
@@ -1572,7 +1572,7 @@ export default function ForecastingView({
                     type="button"
                     onClick={reloadBundledPipelineFiles}
                     disabled={isReloadingBundled}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-wait disabled:opacity-60"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-500/20 disabled:cursor-wait disabled:opacity-60"
                   >
                     <RefreshCw className={`h-3 w-3 ${isReloadingBundled ? 'animate-spin' : ''}`} />
                     {isReloadingBundled ? 'Reloading…' : 'Reset / Reload Bundled'}
@@ -1583,7 +1583,7 @@ export default function ForecastingView({
 
             <div className="flex flex-wrap gap-2" aria-live="polite">
               {!hidePipelineBadges && loadedPipelineFiles.map((file) => (
-                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-emerald-300">
+                <span key={file.key} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-emerald-800">
                   <CheckCircle2 className="h-3 w-3" />
                   {file.filename} · {file.rowCount} rows
                   <button
@@ -1591,14 +1591,14 @@ export default function ForecastingView({
                     onClick={() => removePipelineFile(file.key)}
                     aria-label={`Remove ${file.filename}`}
                     title={`Remove ${file.filename}`}
-                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-emerald-300/70 transition hover:bg-rose-500/20 hover:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-400"
+                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-emerald-800/70 transition hover:bg-rose-500/20 hover:text-rose-800 focus:outline-none focus:ring-1 focus:ring-rose-400"
                   >
                     <X className="h-3 w-3" />
                   </button>
                 </span>
               ))}
               {!hidePipelineBadges && customCsvFiles.map((file) => (
-                <span key={file.id || file.hash} className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-cyan-200">
+                <span key={file.id || file.hash} className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 py-1 pl-2.5 pr-1 text-[10px] font-mono text-cyan-800">
                   <CheckCircle2 className="h-3 w-3" />
                   {file.filename} · {file.rowCount} rows
                   <button
@@ -1608,7 +1608,7 @@ export default function ForecastingView({
                       onRemoveCustomDataset?.(file.hash);
                     }}
                     aria-label={`Remove ${file.filename}`}
-                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-cyan-200/70 hover:bg-rose-500/20 hover:text-rose-200"
+                    className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-cyan-800/70 hover:bg-rose-500/20 hover:text-rose-800"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1629,27 +1629,27 @@ export default function ForecastingView({
             </div>
 
             {pipelineError && (
-              <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 p-2 text-xs text-red-300">
+              <p role="alert" className="rounded-lg border border-red-500/30 bg-red-50 p-2 text-xs text-red-700">
                 {pipelineError}
               </p>
             )}
 
             <div className="grid gap-4 xl:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-slate-100">Interactive Spike Sensitivity</h3>
+                  <h3 className="text-xs font-semibold text-slate-900">Interactive Spike Sensitivity</h3>
                 </div>
                 <p className="text-[10px] text-slate-500">
                   {commodity.name} · {selectedRModelName || rModel} · R held-out sensitivity results
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: 'Precision', metric: 'precision', color: 'text-cyan-300' },
-                    { label: 'Recall', metric: 'recall', color: 'text-amber-300' },
-                    { label: 'F1-Score', metric: 'f1', color: 'text-emerald-300' }
+                    { label: 'Precision', metric: 'precision', color: 'text-cyan-800' },
+                    { label: 'Recall', metric: 'recall', color: 'text-amber-800' },
+                    { label: 'F1-Score', metric: 'f1', color: 'text-emerald-800' }
                   ].map((metric) => (
-                    <div key={metric.label} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-                      <div className="text-[10px] text-slate-400">{metric.label}</div>
+                    <div key={metric.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-600">{metric.label}</div>
                       <div className={`mt-1 font-bold font-mono ${formatSensitivityMetric(selectedSensitivityRecord, metric.metric).startsWith('N/A') ? 'text-[11px] leading-4' : 'text-lg'} ${metric.color}`}>
                         {formatSensitivityMetric(selectedSensitivityRecord, metric.metric)}
                       </div>
@@ -1674,9 +1674,9 @@ export default function ForecastingView({
                 )}
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-100">Model Accuracy &amp; Diagnostics</h3>
+                  <h3 className="text-xs font-semibold text-slate-900">Model Accuracy &amp; Diagnostics</h3>
                   <p className="mt-1 text-[10px] text-slate-500">
                     {commodity.name} · {selectedRModelName || rModel} · Final Review (all weekly grid)
                   </p>
@@ -1686,15 +1686,15 @@ export default function ForecastingView({
                     const isStrongMase = metric === 'MASE' && value !== null && value < 1;
                     const color = isStrongMase ? 'bg-emerald-400' : 'bg-cyan-400';
                     return (
-                      <div key={metric} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <div key={metric} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <div className="flex items-center justify-between text-[10px] text-slate-600">
                           <span>{metric}</span>
-                          {isStrongMase && <span className="text-emerald-300">MASE &lt; 1</span>}
+                          {isStrongMase && <span className="text-emerald-800">MASE &lt; 1</span>}
                         </div>
-                        <div className={`mt-1 font-mono text-sm font-bold ${isStrongMase ? 'text-emerald-300' : 'text-slate-100'}`}>
+                        <div className={`mt-1 font-mono text-sm font-bold ${isStrongMase ? 'text-emerald-800' : 'text-slate-900'}`}>
                           {value === null ? '—' : `${value.toFixed(2)}${metric === 'MAPE' ? '%' : ''}`}
                         </div>
-                        <div className="mt-2 h-1 rounded-full bg-slate-800">
+                        <div className="mt-2 h-1 rounded-full bg-slate-100">
                           <div className={`h-1 rounded-full ${color}`} style={{ width: `${width}%` }} />
                         </div>
                       </div>
@@ -1709,15 +1709,15 @@ export default function ForecastingView({
                         key={`${record.model}-${record.feature_mode}`}
                         className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
                           passed
-                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                            : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+                            : 'border-rose-500/30 bg-rose-500/10 text-rose-700'
                         }`}
                       >
                         {record.feature_mode}: {passed ? 'PASS' : 'FAIL'}
                       </span>
                     );
                   }) : (
-                    <span className="rounded-full border border-slate-700 bg-slate-800/50 px-2.5 py-1 text-[10px] text-slate-400">
+                    <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-1 text-[10px] text-slate-600">
                       No matching residual diagnostic
                     </span>
                   )}
@@ -1729,12 +1729,12 @@ export default function ForecastingView({
             </div>
 
             {(Object.keys(PIPELINE_TABLES).some((key) => pipelineData[key]) || customCsvFiles.length > 0) && (
-              <div className="space-y-3 border-t border-slate-800 pt-3">
+              <div className="space-y-3 border-t border-slate-200 pt-3">
                 <button
                   type="button"
                   onClick={() => setShowRawCsvTables((shown) => !shown)}
                   aria-expanded={showRawCsvTables}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] font-semibold text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-cyan-500/40 hover:text-cyan-800"
                 >
                   {showRawCsvTables ? 'Hide Raw CSV Tables' : 'Show Raw CSV Tables'}
                 </button>
@@ -1786,15 +1786,15 @@ export default function ForecastingView({
 
         {/* Right 1 Col: Interactive Multivariate Controls Sandbox */}
         <div className="space-y-4">
-          <div className={`bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm space-y-5 ${defenseTourStep === 1 ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950' : ''}`}>
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-              <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-emerald-400" />
+          <div id="exogenous-simulator" className={`bg-white border border-slate-200 rounded-2xl p-5 backdrop-blur-sm space-y-5 ${defenseTourStep === 2 ? 'ring-2 ring-emerald-600 ring-offset-2 ring-offset-white' : ''}`}>
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-emerald-700" />
                 Exogenous Simulator
               </h3>
               <button
                 onClick={resetExogenousDefaults}
-                className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1 transition cursor-pointer"
+                className="text-[11px] text-slate-600 hover:text-slate-800 flex items-center gap-1 transition cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" /> Reset
               </button>
@@ -1803,8 +1803,8 @@ export default function ForecastingView({
             {/* Control 1: Forecast Horizon Slider */}
             <div className="space-y-2">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Forecast Horizon ($h$)</span>
-                <span className="font-mono font-bold text-emerald-400">{horizon} Weeks</span>
+                <span className="text-slate-600">Forecast Horizon ($h$)</span>
+                <span className="font-mono font-bold text-emerald-700">{horizon} Weeks</span>
               </div>
               <input
                 type="range"
@@ -1827,13 +1827,13 @@ export default function ForecastingView({
             </div>
 
             {/* Control 2: Fuel / Diesel Pump Price Slider */}
-            <div className="space-y-2 border-t border-slate-800/80 pt-3">
+            <div className="space-y-2 border-t border-slate-200 pt-3">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <Fuel className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-slate-600 flex items-center gap-1">
+                  <Fuel className="w-3.5 h-3.5 text-amber-700" />
                   DOE Pampanga Diesel Rate (RON 91 Gasoline / Diesel Regressor)
                 </span>
-                <span className="font-mono font-bold text-amber-400">
+                <span className="font-mono font-bold text-amber-700">
                   PHP {dieselPricePhp.toFixed(2)}/L
                 </span>
               </div>
@@ -1857,7 +1857,7 @@ export default function ForecastingView({
                     setDieselPricePhp(dieselBaseline);
                     trackForecastActivity('stress-simulation', `Reset diesel to baseline ₱${dieselBaseline.toFixed(2)}/L`, { dieselPricePhp: dieselBaseline });
                   }}
-                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200"
+                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-white border border-slate-200 text-slate-600 hover:text-slate-800"
                 >
                   Base ₱{dieselBaseline.toFixed(2)}
                 </button>
@@ -1866,7 +1866,7 @@ export default function ForecastingView({
                     setDieselPricePhp(75.00);
                     trackForecastActivity('stress-simulation', 'Applied diesel price shock at ₱75.00/L', { dieselPricePhp: 75.00 });
                   }}
-                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20"
+                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/30 text-amber-800 hover:bg-amber-500/20"
                 >
                   +Shock ₱75
                 </button>
@@ -1875,7 +1875,7 @@ export default function ForecastingView({
                     setDieselPricePhp(58.00);
                     trackForecastActivity('stress-simulation', 'Applied diesel relief at ₱58.00/L', { dieselPricePhp: 58.00 });
                   }}
-                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20"
+                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 hover:bg-emerald-500/20"
                 >
                   -Relief ₱58
                 </button>
@@ -1883,13 +1883,13 @@ export default function ForecastingView({
             </div>
 
             {/* Control 3: Weather Station Selector */}
-            <div className="space-y-2 border-t border-slate-800/80 pt-3">
+            <div className="space-y-2 border-t border-slate-200 pt-3">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="text-slate-600 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-cyan-700" />
                   Regional PAGASA Station
                 </span>
-                <span className="font-mono text-[11px] text-cyan-300">
+                <span className="font-mono text-[11px] text-cyan-800">
                   {station.annualRainfallMm} mm/yr
                 </span>
               </div>
@@ -1901,7 +1901,7 @@ export default function ForecastingView({
                     weatherStationId: e.target.value
                   });
                 }}
-                className="w-full bg-slate-950 border border-slate-700/80 text-slate-200 text-xs rounded-xl px-3 py-2 font-medium"
+                className="w-full bg-white border border-slate-300 text-slate-800 text-xs rounded-xl px-3 py-2 font-medium"
               >
                 {WEATHER_STATIONS.map((st) => (
                   <option key={st.id} value={st.id}>
@@ -1914,12 +1914,12 @@ export default function ForecastingView({
             {/* Control 4: Rainfall Anomaly Slider */}
             <div className="space-y-2">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <CloudRain className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="text-slate-600 flex items-center gap-1">
+                  <CloudRain className="w-3.5 h-3.5 text-cyan-700" />
                   Monsoon Anomaly
                 </span>
                 <span className={`font-mono font-bold ${
-                  rainfallAnomalyMm > 0 ? 'text-cyan-400' : rainfallAnomalyMm < 0 ? 'text-amber-400' : 'text-slate-400'
+                  rainfallAnomalyMm > 0 ? 'text-cyan-700' : rainfallAnomalyMm < 0 ? 'text-amber-700' : 'text-slate-600'
                 }`}>
                   {rainfallAnomalyMm > 0 ? '+' : ''}{rainfallAnomalyMm} mm
                 </span>
@@ -1940,13 +1940,13 @@ export default function ForecastingView({
             </div>
 
             {/* Control 5: Typhoon Warning Severity Toggle */}
-            <div className="space-y-2 border-t border-slate-800/80 pt-3">
-              <div className="text-xs text-slate-400 flex items-center justify-between">
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <div className="text-xs text-slate-600 flex items-center justify-between">
                 <span className="flex items-center gap-1">
-                  <Wind className="w-3.5 h-3.5 text-red-400" />
+                  <Wind className="w-3.5 h-3.5 text-red-700" />
                   Typhoon Warning Level
                 </span>
-                <span className="font-mono text-[10px] text-red-400">
+                <span className="font-mono text-[10px] text-red-700">
                   +₱{sensitivities.typhoonSpikeFlatPhp}/kg cap
                 </span>
               </div>
@@ -1965,11 +1965,11 @@ export default function ForecastingView({
                     className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer font-medium text-[11px] ${
                       typhoonSeverity === lvl.id
                         ? lvl.id === 'SEVERE'
-                          ? 'bg-red-500/20 border-red-500/50 text-red-300 font-bold'
+                          ? 'bg-red-500/20 border-red-500/50 text-red-700 font-bold'
                           : lvl.id === 'WARNING'
-                          ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-bold'
-                          : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-bold'
-                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-amber-500/20 border-amber-500/50 text-amber-800 font-bold'
+                          : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 font-bold'
+                        : 'bg-white border-slate-200 text-slate-600 hover:text-slate-800'
                     }`}
                   >
                     {lvl.label}
@@ -1979,18 +1979,18 @@ export default function ForecastingView({
             </div>
 
             {/* Correlation Coefficients Card */}
-            <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 text-[11px] font-mono space-y-1.5">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold flex justify-between">
+            <div className="p-3 bg-white rounded-xl border border-slate-200 text-[11px] font-mono space-y-1.5">
+              <div className="text-slate-600 text-[10px] uppercase font-semibold flex justify-between">
                 <span>Correlation & Beta Statistics</span>
-                <span className="text-emerald-400">R² ≈ {estimationResult.correlationIndicators.rSquaredEstimate}</span>
+                <span className="text-emerald-700">R² ≈ {estimationResult.correlationIndicators.rSquaredEstimate}</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex justify-between text-slate-600">
                 <span>Fuel Elasticity (β):</span>
-                <span className="text-amber-400 font-bold">{sensitivities.fuelElasticityBeta} (r = {sensitivities.correlationFuel})</span>
+                <span className="text-amber-700 font-bold">{sensitivities.fuelElasticityBeta} (r = {sensitivities.correlationFuel})</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex justify-between text-slate-600">
                 <span>Rain Elasticity (β):</span>
-                <span className="text-cyan-400 font-bold">{sensitivities.rainfallElasticityBeta} (r = {sensitivities.correlationRainfall})</span>
+                <span className="text-cyan-700 font-bold">{sensitivities.rainfallElasticityBeta} (r = {sensitivities.correlationRainfall})</span>
               </div>
             </div>
           </div>

@@ -1,7 +1,6 @@
 /**
- * Cryptographic Provenance Simulator
- * Replicates the R pipeline's digest (SHA-256) and openssl (ECDSA P-256) security gate.
- * Fully UTF-8 compliant and resilient to multi-byte unicode characters.
+ * SHA-256 integrity and signature demonstration helpers.
+ * Signature values are deterministic demo data and are not ECDSA signatures.
  */
 
 // Pure JavaScript synchronous SHA-256 implementation with complete UTF-8 byte normalization
@@ -101,7 +100,7 @@ export function sha256Sync(inputStr) {
 }
 
 /**
- * Generates an ECDSA P-256 style signature representation for a hash
+ * Generates a signature-shaped demonstration value for a hash.
  */
 export function generateEcdsaSignature(dataHash, privateKeyId = 'PRIV_KEY_PHIL_DA_01') {
   const rPart = sha256Sync(dataHash + privateKeyId + '_r').substring(0, 64);
@@ -110,8 +109,8 @@ export function generateEcdsaSignature(dataHash, privateKeyId = 'PRIV_KEY_PHIL_D
 }
 
 /**
- * Master Verification Gate Circuit Breaker
- * Directly replicates R/02_verification_gate.R
+ * Checks payload hash equality and signature formatting only.
+ * No ECDSA verification or trusted public-key validation is performed.
  */
 export function verifyBatchIntegrity(batchPayload, expectedManifestHash, signature, publicKey) {
   const payloadString = typeof batchPayload === 'string' 
@@ -132,12 +131,12 @@ export function verifyBatchIntegrity(batchPayload, expectedManifestHash, signatu
     };
   }
 
-  // Circuit Breaker Rule 2: Signature validation
+  // A format check is not cryptographic signature verification.
   if (!signature || !signature.startsWith('30440220') || signature.length < 70) {
     return {
       verified: false,
       status: 'SECURITY_HALT',
-      error: '[SECURITY HALT] Invalid ECDSA signature! Untrusted data source.',
+      error: '[SECURITY HALT] Signature representation is missing or malformed.',
       expectedHash: expectedManifestHash,
       computedHash: currentHash,
       timestamp: new Date().toISOString()
@@ -145,9 +144,10 @@ export function verifyBatchIntegrity(batchPayload, expectedManifestHash, signatu
   }
 
   return {
-    verified: true,
-    status: 'PASS_VERIFIED',
-    message: '[PASS / VERIFIED] Data integrity verified successfully.',
+    verified: false,
+    hashMatched: true,
+    status: 'HASH_MATCH_SIGNATURE_UNVERIFIED',
+    message: 'Payload hash matches; signature authenticity was not verified.',
     hash: currentHash,
     signature: signature,
     publicKey: publicKey || 'PUBKEY_SECP256R1_DEPT_OF_AGRI_PHIL',

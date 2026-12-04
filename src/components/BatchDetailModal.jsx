@@ -49,11 +49,11 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 theme-overlay backdrop-blur-md animate-in fade-in duration-200">
+      <div className="theme-surface border theme-border rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-6 border-b border-slate-800/80 sticky top-0 bg-slate-900/90 backdrop-blur-md z-10">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 p-6 border-b theme-border sticky top-0 theme-surface backdrop-blur-md z-10">
+          <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
             <div className={`p-2.5 rounded-xl border ${
               batch.tampered
                 ? 'bg-red-500/15 border-red-500/30 text-red-400'
@@ -62,22 +62,22 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
               {batch.tampered ? <ShieldAlert className="w-6 h-6" /> : <ShieldCheck className="w-6 h-6" />}
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-slate-100">{batch.id}</h3>
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 className="text-lg font-bold theme-text-primary">{batch.id}</h3>
                 <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
                   batch.tampered
-                    ? 'bg-red-500/10 text-red-400 border-red-500/30 font-bold'
-                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                    ? 'theme-badge-danger font-bold'
+                    : 'theme-badge-demo'
                 }`}>
-                  {batch.tampered ? 'TAMPERED / UPDATE BLOCKED' : 'IAS 41 VERIFIED'}
+                  {batch.tampered ? 'TAMPERED / UPDATE BLOCKED' : 'DEMO MANIFEST'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">{batch.commodity} • {batch.variety}</p>
+              <p className="text-xs theme-text-secondary mt-0.5">{batch.commodity} • {batch.variety}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-200 rounded-xl hover:bg-slate-800 transition cursor-pointer"
+            className="p-2 theme-text-secondary theme-hover-surface rounded-xl transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -86,10 +86,10 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
         {/* Modal Body */}
         <div className="p-6 space-y-6">
           {/* QR Code & Provenance Summary Card */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-950/60 border border-slate-800/80 rounded-2xl p-4 items-center">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 theme-subtle border theme-border rounded-2xl p-4 items-center">
             {/* 2D QR Matrix */}
-            <div className="flex flex-col items-center justify-center p-3 bg-white rounded-xl shadow-inner mx-auto w-36 h-36">
-              <div className="grid grid-cols-7 gap-1 w-full h-full p-1 bg-white">
+            <div className="theme-qr-surface flex flex-col items-center justify-center p-3 rounded-xl shadow-inner mx-auto w-36 h-36">
+              <div className="grid grid-cols-7 gap-1 w-full h-full p-1 theme-qr-background">
                 {Array.from({ length: 49 }).map((_, i) => {
                   const isCorner = 
                     (i < 3 || (i >= 7 && i < 10) || (i >= 14 && i < 17)) ||
@@ -99,9 +99,7 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
                   return (
                     <div
                       key={i}
-                      className={`rounded-[1px] ${
-                        isCorner || isRandom ? 'bg-slate-950' : 'bg-transparent'
-                      }`}
+                      className={`rounded-[1px] ${isCorner || isRandom ? 'theme-qr-pixel' : 'bg-transparent'}`}
                     />
                   );
                 })}
@@ -109,60 +107,60 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
             </div>
 
             <div className="md:col-span-2 space-y-2 text-xs">
-              <div className="flex justify-between border-b border-slate-800/80 pb-1.5">
-                <span className="text-slate-400">IAS 41 Classification:</span>
-                <span className="font-mono font-bold text-emerald-400">{batch.ias41Classification}</span>
+              <div className="flex flex-wrap justify-between gap-2 min-w-0 border-b theme-border pb-1.5">
+                <span className="theme-text-secondary">IAS 41 Classification:</span>
+                <span className="font-mono font-bold theme-text-success">{batch.ias41Classification}</span>
               </div>
-              <div className="flex justify-between border-b border-slate-800/80 pb-1.5">
-                <span className="text-slate-400">Point of Harvest Cutover:</span>
-                <span className="font-mono text-slate-200">{batch.harvestTimestamp}</span>
+              <div className="flex flex-wrap justify-between gap-2 min-w-0 border-b theme-border pb-1.5">
+                <span className="theme-text-secondary">Point of Harvest Cutover:</span>
+                <span className="font-mono theme-text-primary break-all">{batch.harvestTimestamp}</span>
               </div>
-              <div className="flex justify-between border-b border-slate-800/80 pb-1.5">
-                <span className="text-slate-400">Total FVLCTS Carrying Amount:</span>
-                <span className="font-mono font-bold text-slate-100">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0 border-b theme-border pb-1.5">
+                <span className="theme-text-secondary">Total FVLCTS Carrying Amount:</span>
+                <span className="font-mono font-bold theme-text-primary">
                   PHP {batch.totalCarryingValuePhp?.toLocaleString()} (₱{batch.fvlctsPerKg}/kg)
                 </span>
               </div>
-              <div className="flex justify-between border-b border-slate-800/80 pb-1.5">
-                <span className="text-slate-400">Gross Spot Valuation:</span>
-                <span className="font-mono text-slate-300">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0 border-b theme-border pb-1.5">
+                <span className="theme-text-secondary">Gross Spot Valuation:</span>
+                <span className="font-mono theme-text-primary">
                   PHP {batch.totalGrossValuePhp?.toLocaleString()} (₱{batch.unitPricePhp}/kg)
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Regulatory Certifier:</span>
-                <span className="text-slate-300 text-right truncate max-w-[200px]">{batch.signerAuthority}</span>
+              <div className="flex flex-wrap justify-between gap-2 min-w-0">
+                <span className="theme-text-secondary">Regulatory Certifier:</span>
+                <span className="theme-text-primary text-right break-words max-w-[200px]">{batch.signerAuthority}</span>
               </div>
             </div>
           </div>
 
           {/* IAS 41 Financial Ledger Details */}
           {batch.financialLedger && (
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+            <div className="theme-subtle border theme-border rounded-2xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 text-xs font-semibold theme-text-primary">
                 <span className="flex items-center gap-1.5">
-                  <Scale className="w-3.5 h-3.5 text-emerald-400" />
+                  <Scale className="w-3.5 h-3.5 theme-text-success" />
                   IAS 41 Financial Valuation Breakdown
                 </span>
-                <span className="font-mono text-[10px] text-emerald-400">{batch.financialLedger.reportingStandard}</span>
+                <span className="font-mono text-[10px] theme-text-success">{batch.financialLedger.reportingStandard}</span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
-                <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">Initial Standing Crop:</span>
-                  <span className="text-slate-200">₱{batch.financialLedger.initialBiologicalValue?.toLocaleString()}</span>
+                <div className="theme-surface border theme-border p-2 rounded-lg">
+                  <span className="theme-text-secondary block text-[10px]">Initial Standing Crop:</span>
+                  <span className="theme-text-primary">₱{batch.financialLedger.initialBiologicalValue?.toLocaleString()}</span>
                 </div>
-                <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">Harvest Fair Value:</span>
-                  <span className="text-slate-200">₱{batch.financialLedger.harvestFairValue?.toLocaleString()}</span>
+                <div className="theme-surface border theme-border p-2 rounded-lg">
+                  <span className="theme-text-secondary block text-[10px]">Harvest Fair Value:</span>
+                  <span className="theme-text-primary">₱{batch.financialLedger.harvestFairValue?.toLocaleString()}</span>
                 </div>
-                <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">Unrealized Bio Gain:</span>
-                  <span className="text-emerald-400 font-bold">+₱{batch.financialLedger.unrealizedBioGainLoss?.toLocaleString()}</span>
+                <div className="theme-surface border theme-border p-2 rounded-lg">
+                  <span className="theme-text-secondary block text-[10px]">Unrealized Bio Gain:</span>
+                  <span className="theme-text-success font-bold">+₱{batch.financialLedger.unrealizedBioGainLoss?.toLocaleString()}</span>
                 </div>
-                <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">Costs to Sell Deducted:</span>
-                  <span className="text-amber-400">-₱{batch.financialLedger.estimatedCostsToSellDeducted?.toLocaleString()}</span>
+                <div className="theme-surface border theme-border p-2 rounded-lg">
+                  <span className="theme-text-secondary block text-[10px]">Costs to Sell Deducted:</span>
+                  <span className="theme-text-warning">-₱{batch.financialLedger.estimatedCostsToSellDeducted?.toLocaleString()}</span>
                 </div>
               </div>
             </div>
@@ -170,42 +168,43 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
 
           {/* Cryptographic Manifest Viewer */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-emerald-400" />
-                Signed JSON Manifest (ECDSA NIST P-256)
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <h4 className="text-xs font-semibold theme-text-primary flex items-center gap-1.5 min-w-0">
+                <Lock className="w-3.5 h-3.5 theme-text-success" />
+                Manifest Hash & Signature Fields (Demo)
               </h4>
               <button
                 onClick={handleCopyManifest}
-                className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300 font-medium transition cursor-pointer"
+                className="flex items-center gap-1 text-[11px] theme-text-success hover:opacity-80 font-medium transition cursor-pointer shrink-0"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copied' : 'Copy JSON'}</span>
               </button>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-[11px] text-slate-300 space-y-2 overflow-x-auto">
+            <div className="theme-subtle border theme-border rounded-xl p-4 font-mono text-[11px] theme-text-primary space-y-2 overflow-x-auto">
               <div>
-                <span className="text-slate-500">"sha256_hash": </span>
-                <span className={`break-all ${batch.tampered ? 'text-red-400 font-bold' : 'text-emerald-400'}`}>
+                <span className="theme-text-secondary">"sha256_hash": </span>
+                <span className={`break-all ${batch.tampered ? 'theme-text-danger font-bold' : 'theme-text-success'}`}>
                   "{batch.manifestHash}"
                 </span>
               </div>
               <div>
-                <span className="text-slate-500">"signature_ecdsa": </span>
-                <span className="text-slate-400 break-all">"{batch.signatureEcdsa}"</span>
+                <span className="theme-text-secondary">"signature_ecdsa": </span>
+                <span className="theme-text-secondary break-all">"{batch.signatureEcdsa}"</span>
               </div>
               <div>
-                <span className="text-slate-500">"public_key": </span>
-                <span className="text-cyan-400">"{batch.publicKey}"</span>
+                <span className="theme-text-secondary">"public_key": </span>
+                <span className="theme-text-info break-all">"{batch.publicKey}"</span>
               </div>
             </div>
+            <p className="text-[10px] leading-relaxed theme-text-warning">The displayed signature is seeded demonstration data. This frontend does not perform ECDSA P-256 verification against a trusted public key.</p>
           </div>
 
           {/* Supply Chain Custody & Regulatory Steps */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <Truck className="w-3.5 h-3.5 text-purple-400" />
+            <h4 className="text-xs font-semibold theme-text-primary flex items-center gap-1.5 min-w-0">
+              <Truck className="w-3.5 h-3.5 text-purple-700" />
               Chain of Custody Blocks & Regulatory Checkpoints
             </h4>
 
@@ -213,25 +212,25 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
               {batch.stages.map((stage) => (
                 <div
                   key={stage.stageNumber}
-                  className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-1.5 text-xs font-mono"
+                  className="theme-subtle border theme-border p-3 rounded-xl space-y-1.5 text-xs font-mono"
                 >
-                  <div className="flex items-center justify-between font-sans">
-                    <span className="font-semibold text-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 font-sans">
+                    <span className="font-semibold theme-text-primary min-w-0">
                       Stage {stage.stageNumber}: {stage.title}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
+                    <span className="theme-badge-ok text-[10px] px-2 py-0.5 rounded-full">
                       {stage.regulatoryBody}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 font-sans flex justify-between">
-                    <span>{stage.operator} • {stage.location}</span>
-                    <span className="text-emerald-400 font-mono">
+                  <div className="text-[11px] theme-text-secondary font-sans flex flex-wrap justify-between gap-2 min-w-0">
+                    <span className="min-w-0 break-words">{stage.operator} • {stage.location}</span>
+                    <span className="theme-text-success font-mono">
                       Carrying: ₱{stage.valuationAtStage?.fvlctsPerKg || batch.fvlctsPerKg}/kg
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-500 flex items-center gap-2 pt-1 border-t border-slate-900">
+                  <div className="text-[10px] theme-text-secondary flex flex-wrap items-center gap-2 min-w-0 pt-1 border-t theme-border">
                     <span>Block Hash:</span>
-                    <span className="text-slate-400 truncate">{stage.blockHash}</span>
+                    <span className="theme-text-secondary break-all">{stage.blockHash}</span>
                   </div>
                 </div>
               ))}
@@ -240,8 +239,8 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
         </div>
 
         {/* Modal Footer: Circuit Breaker Simulation */}
-        <div className="p-6 border-t border-slate-800 bg-slate-950/80 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-xs text-slate-400">
+        <div className="theme-subtle p-6 border-t theme-border flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="text-xs theme-text-secondary min-w-0">
             Simulate data mutation to test the R verification gate circuit breaker.
           </div>
           <button
@@ -249,7 +248,7 @@ export default function BatchDetailModal({ batch, onClose, onTamperToggle }) {
             className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${
               batch.tampered
                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                : 'bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40'
+                : 'bg-red-500/20 hover:bg-red-500/30 theme-text-danger border border-red-500/40'
             }`}
           >
             {batch.tampered ? 'Restore Authentic Payload' : 'Inject Tamper Mutation'}
